@@ -1,0 +1,326 @@
+# S05 L05: PKCEでローカルFAQ APIを呼ぶ
+
+この教材は、東京の専用Cognito Lite User Poolで架空の利用者を認証し、本人のPC上だけで動く読み取り専用FAQ APIにトークン種別とScopeを検査させます。FAQは固定の架空データです。AWSに作るのは専用User Pool、Resource Server、利用者用App Client、HTTPS prefix domain、架空のネイティブ利用者1人です。M2M、AgentCore、実在利用者・データは扱いません。
+
+## 使うものと費用
+
+- ブラウザー（Chrome）、Windows/macOS/LinuxのPython 3.11以降とAWS CLI v2
+- 既存のAWS IAM Identity Centerから指定された学習アカウントへログイン済みのCloudShell Bash。認証情報を設定したCLIや`aws configure`、`aws sso login`は使いません。
+- リージョンは東京 `ap-northeast-1` 固定。開始前にIdentity Centerで指定された学習用アカウントであることを本人が確認します。README、出力、記録にアカウント番号やARNを転記しません。
+- 2026-12-08確認時点の東京Lite MAU料金は月10,000 MAU無料枠が適用される場合$0。1人の演習ユーザーは同じ月内の2回目サインインでMAUが増えず、無料枠を超える場合の増分見積もりは$0.0055/MAU。実請求額はここでは観測しません。Plus、SMS、メール送信、Multi-Regionは使いません。
+
+## 1. CloudShellで専用環境を作る
+
+まずCloudShellでアカウントとCLI版を確認します。アカウントが指定された学習アカウントでなければ先へ進みません。数値やARNを記録へ貼りません。
+
+```bash
+aws --version
+aws sts get-caller-identity --query '{Account:Account,Arn:Arn}' --output table
+python3 -c 'import boto3'
+```
+
+新しいRunTagを一度だけ作り、以後同じCloudShell Bashで上から実行します。名前とRunTagは専用の識別子で、シークレットではありません。`set -x`は使いません。
+
+```bash
+set -euo pipefail
+set +x
+shopt -s nullglob
+EXISTING_STATE=("$HOME"/udemy5-s05-l05-*.env)
+if ((${#EXISTING_STATE[@]})); then echo '前回の状態fileがあります。再開・cleanup手順で照合してから続けます。'; exit 1; fi
+REGION=ap-northeast-1
+TAG="$(date -u +%Y%m%d%H%M%S)-${RANDOM}"
+POOL_NAME="udemy5-s05-l05-${TAG}"
+PREFIX="u5s05-${TAG}"
+USER_NAME="learner-${TAG}"
+RESOURCE_ID=faq
+SEARCH_SCOPE=faq/search
+CALLBACK=http://localhost:8765/callback
+POOL_ID=''
+CLIENT_ID=''
+USER_CREATED=0
+umask 077
+STATE_FILE="$HOME/udemy5-s05-l05-${TAG}.env"
+save_state() {
+  cat >"$STATE_FILE" <<EOF
+REGION='$REGION'
+TAG='$TAG'
+POOL_NAME='$POOL_NAME'
+PREFIX='$PREFIX'
+USER_NAME='$USER_NAME'
+POOL_ID='$POOL_ID'
+CLIENT_ID='$CLIENT_ID'
+USER_CREATED='$USER_CREATED'
+EOF
+  chmod 600 "$STATE_FILE"
+}
+save_state
+```
+
+prefixが未使用であることを照会します。照会エラーは空きと見なさず止めます。
+
+```bash
+OWNER="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --query 'DomainDescription.UserPoolId' --output text)"
+if [[ "$OWNER" != None && -n "$OWNER" ]]; then echo 'Prefixは使用中です。新しいRunTagを選んでください。'; exit 1; fi
+```
+
+Liteの専用PoolとResource Serverを作成します。確認用タグで所有を追跡します。
+
+```bash
+POOL_ID="$(aws cognito-idp create-user-pool --region "$REGION" --pool-name "$POOL_NAME" --user-pool-tier LITE --deletion-protection INACTIVE --user-pool-tags "Purpose=udemy5-s05-l05,RunTag=$TAG" --query 'UserPool.Id' --output text)"
+save_state
+aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,Name:Name,Tier:UserPoolTier,DeletionProtection:DeletionProtection,RunTag:UserPoolTags.RunTag}' --output table
+aws cognito-idp create-resource-server --region "$REGION" --user-pool-id "$POOL_ID" --identifier "$RESOURCE_ID" --name 'Synthetic FAQ API' --scopes ScopeName=search,ScopeDescription='Search synthetic FAQ'
+```
+
+HTTPS Cognito prefix domainはmanaged login version 1（classic UI）で作ります。作成中は照会で待ち、createを繰り返しません。
+
+```bash
+aws cognito-idp create-user-pool-domain --region "$REGION" --user-pool-id "$POOL_ID" --domain "$PREFIX" --managed-login-version 1
+aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --query 'DomainDescription.{Status:Status,UserPoolId:UserPoolId,ManagedLoginVersion:ManagedLoginVersion}' --output table
+```
+
+`Status=ACTIVE`かつPool ID一致を確認してから、公開クライアントを作ります。Client Secretは生成しません。許可Scopeには`openid`と`faq/search`を設定し、実習で`openid`だけを要求する認可も可能にします。ログイン画面は標準のclassic UIを使います。
+
+```bash
+CLIENT_ID="$(aws cognito-idp create-user-pool-client --region "$REGION" --user-pool-id "$POOL_ID" --client-name faq-web --no-generate-secret --supported-identity-providers COGNITO --callback-urls "$CALLBACK" --allowed-o-auth-flows code --allowed-o-auth-scopes openid "$SEARCH_SCOPE" --allowed-o-auth-flows-user-pool-client --query 'UserPoolClient.ClientId' --output text)"
+save_state
+aws cognito-idp set-ui-customization --region "$REGION" --user-pool-id "$POOL_ID" --client-id "$CLIENT_ID" --css '.banner-customizable { background-color: #f0f0f0; }' --query 'UICustomization.CSSVersion' --output text
+aws cognito-idp describe-user-pool-client --region "$REGION" --user-pool-id "$POOL_ID" --client-id "$CLIENT_ID" --query 'UserPoolClient.{Name:ClientName,ClientId:ClientId,HasSecret:ClientSecret!=`null`,Flows:AllowedOAuthFlows,Scopes:AllowedOAuthScopes,Callbacks:CallbackURLs,Providers:SupportedIdentityProviders}' --output json
+```
+
+架空のネイティブユーザーを1人だけ作ります。表示してよい確認用ユーザー名`$USER_NAME`を確認し、必要なら記録します。パスワードはCloudShellの非表示入力から一時変数と標準入力だけで渡し、コマンド引数・画面表示・ファイル・履歴には残しません。後でローカルの公式Cognitoログイン画面で使うため、演習中は同じ値を保持してください。既存の実在利用者は使いません。`SUPPRESS`によりCognitoから招待を送信しません。
+
+```bash
+read -rsp 'この架空ユーザー用の強い一時パスワードを入力（非表示）: ' TEMP_PASSWORD; printf '\n'
+printf '%s' "$TEMP_PASSWORD" | python3 -c 'import boto3,sys; r,p,u=sys.argv[1:]; boto3.client("cognito-idp",region_name=r).admin_create_user(UserPoolId=p,Username=u,TemporaryPassword=sys.stdin.read(),MessageAction="SUPPRESS",UserAttributes=[{"Name":"preferred_username","Value":"FAQ-Learner"}])' "$REGION" "$POOL_ID" "$USER_NAME"
+USER_CREATED=1
+save_state
+printf '%s' "$TEMP_PASSWORD" | python3 -c 'import boto3,sys; r,p,u=sys.argv[1:]; boto3.client("cognito-idp",region_name=r).admin_set_user_password(UserPoolId=p,Username=u,Password=sys.stdin.read(),Permanent=True)' "$REGION" "$POOL_ID" "$USER_NAME"
+unset TEMP_PASSWORD
+```
+
+## 2. ローカルアプリを準備する
+
+ローカル端末で候補ファイルのフォルダーへ移動します。専用の仮想環境に固定版の検証ライブラリを入れます。端末を他人へ共有せず、HTTPアクセスログやshell traceを有効にしません。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+macOS/Linuxでは次のようにします。
+
+```bash
+python3 -m venv .venv
+./.venv/bin/python -m pip install -r requirements.txt
+```
+
+CloudShellでUser Poolのissuer設定とprefix domainを確認します。Issuerは`IssuerConfiguration.Type`だけから構成します。Typeが`ORIGINAL`または未返却（`None`）なら`https://cognito-idp.$REGION.amazonaws.com/$POOL_ID`、`UPDATED`なら`https://issuer-cognito-idp.$REGION.amazonaws.com/$POOL_ID`を使い、それ以外のTypeは停止します。domain hostnameは`$PREFIX.auth.$REGION.amazoncognito.com`から組み立て、DescribeDomainのowner・`ACTIVE`・Managed Login version 1を確認します。最後にDiscovery metadataが期待するissuer、authorize/token endpoint、JWKS URIと完全一致する場合だけアプリを起動します。値を記録へ転記する際、アカウント番号やトークンは扱いません。
+
+```bash
+POOL_META="$(aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,IssuerType:IssuerConfiguration.Type}' --output json)"
+ISSUER="$(python3 - "$POOL_META" "$REGION" "$POOL_ID" <<'PY'
+import json,sys
+p=json.loads(sys.argv[1])
+region,pool_id=sys.argv[2:]
+if p.get('Id') != pool_id: raise SystemExit('Pool IDが一致しません。停止してください。')
+kind=p.get('IssuerType') or 'ORIGINAL'
+if kind == 'ORIGINAL':
+    issuer=f'https://cognito-idp.{region}.amazonaws.com/{pool_id}'
+elif kind == 'UPDATED':
+    issuer=f'https://issuer-cognito-idp.{region}.amazonaws.com/{pool_id}'
+else:
+    raise SystemExit('Issuer Typeが未対応です。停止してください。')
+print(issuer)
+PY
+)"
+unset POOL_META
+DOMAIN_JSON="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --output json)"
+DOMAIN="$(python3 - "$DOMAIN_JSON" "$REGION" "$PREFIX" "$POOL_ID" <<'PY'
+import json,sys
+d=json.loads(sys.argv[1]).get('DomainDescription',{})
+region,prefix,pool_id=sys.argv[2:]
+if d.get('UserPoolId') != pool_id or d.get('Status') != 'ACTIVE' or d.get('ManagedLoginVersion') != 1:
+    raise SystemExit('Domain owner、ACTIVE状態、Managed Login version 1を確認できません。停止してください。')
+print(f'{prefix}.auth.{region}.amazoncognito.com')
+PY
+)"
+unset DOMAIN_JSON
+[[ "$REGION" == ap-northeast-1 && "$ISSUER" == https://* && "$DOMAIN" == "$PREFIX.auth.$REGION.amazoncognito.com" ]] || { echo '期待する東京のissuer/domainと一致しません。停止してください。'; exit 1; }
+python3 - "$ISSUER/.well-known/openid-configuration" "$ISSUER" "https://$DOMAIN" <<'PY'
+import json,sys,urllib.request
+with urllib.request.urlopen(sys.argv[1], timeout=15) as r: d=json.load(r)
+expected={'issuer':sys.argv[2], 'authorization_endpoint':sys.argv[3]+'/oauth2/authorize', 'token_endpoint':sys.argv[3]+'/oauth2/token', 'jwks_uri':sys.argv[2]+'/.well-known/jwks.json'}
+if any(d.get(k) != v for k,v in expected.items()): raise SystemExit('Discovery metadataが期待値と一致しません。停止してください。')
+print('Discovery issuer、HTTPS authorization/token endpoint、JWKS URIを完全一致で確認しました。')
+PY
+```
+
+issuer、domain hostname、公開App Client IDだけをローカル端末へ入力します。アプリは`127.0.0.1`だけにbindし、callbackは`http://localhost:8765/callback`です。ポートを転送したりLANへ公開したりしません。
+
+```powershell
+.\.venv\Scripts\python.exe app.py --issuer "<issuer from CloudShell>" --domain "<domain hostname from CloudShell>" --client-id "<public client ID>"
+```
+
+macOS/Linuxでは次を実行します。
+
+```bash
+./.venv/bin/python app.py --issuer "<CloudShellで確認したissuer>" --domain "<CloudShellで確認したdomain hostname>" --client-id "<公開App Client ID>"
+```
+
+受講者がWindows/macOS上で実施する場合は、Chromeで`http://localhost:8765/`を開きます。**FAQ検索Scopeでサインイン**を選び、CognitoのHTTPSログイン画面で架空ユーザー名と一時パスワードを入力します。callback後、**VPN**などの検索対象を選び、**アクセストークンでFAQ検索**を押します。期待結果はHTTP 200と、選んだ話題の架空FAQ 1件です。
+
+続けて**IDトークンでFAQ検索**を押します。期待結果はHTTP 401 `access_token_required`です。APIは署名を確認した後、Scopeより先にトークン種別を検査します。
+
+Scope不足を確認するには、アプリのトップへ戻り**openidのみでサインイン**を一度選びます。同じ架空ユーザーを使い、新規ユーザーは作りません。要求Scopeは`openid`だけです。Cognitoがブラウザーの既存ログインを再利用することがあります。callback後に**ScopeなしアクセストークンでFAQ検索**を押すと、期待結果はHTTP 403 `required_scope_missing`です。APIは発行済みtoken claimを読み、tokenを変更しません。各flowは認可コード、ランダムなS256 PKCE verifier、`state`、`nonce`を使います。code交換はHTTPS token endpointへ直接送ります。短時間だけ有効なHttpOnly SameSite=Lax cookieをcallback stateに結び付け、stateは一度だけ消費します。
+
+今回の実機確認では、CloudShell上で同じloopbackアプリに対して認可HTTPクライアントを使い、検索HTTP 200、同じ認可flowでのID token検索HTTP 401、`openid`のみのAccess token検索HTTP 403を確認しました。これはCloudShell上のHTTP検証結果であり、Chromeを操作して成功させた結果ではありません。
+
+画面とPython HTTP handlerは認可コード、token、password、request query stringを出力しません。tokenはサーバーのメモリに保持し、ブラウザーへ返しません。HttpOnly SameSite session cookieで利用するtokenを選びます。ローカルUI adapterは選んだtokenを別の検証routeへサーバー間の`Authorization: Bearer` requestとして渡します。ブラウザーはtokenを送受信しません。検証routeは信頼するissuerのJWKSで署名・有効期限・issuerを確認し、その後`token_use=access`、`client_id`、`faq/search`の順に照合します。このUser Pool access tokenのflowでは`aud`を必須にしません。FAQは固定された架空データで、指定話題だけを返す読み取り専用APIです。サーバーはloopbackにbindします。
+
+token交換に失敗した場合、アプリには一般化したエラーだけが表示されます。再試行の前に公開Client設定、callback URL、issuer、Discovery metadataを照合します。認可コード、credential、token responseをログやチャットへ貼りません。Scope拒否例には分離した`openid` sign-inを使い、tokenを編集しません。
+
+## 3. 停止と後片付け
+
+作業後はCtrl+CでローカルPython serverを停止し、端末を閉じます。同じCloudShell sessionで、削除前にリージョン、Pool ID、Pool名、RunTag、Client ID、username、domain ownerを照合します。値が異なるかDescribeが失敗した場合は停止して調べ、他人のresourceを削除しません。
+
+```bash
+[[ "$REGION" == ap-northeast-1 && "$POOL_NAME" == "udemy5-s05-l05-$TAG" && "$PREFIX" == "u5s05-$TAG" && "$USER_NAME" == "learner-$TAG" && "$POOL_ID" =~ ^ap-northeast-1_[A-Za-z0-9]+$ ]] || { echo 'RunTagまたは対象形式が違います。停止してください。'; exit 1; }
+POOL_JSON="$(aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,Name:Name,RunTag:UserPoolTags.RunTag,Protection:DeletionProtection}' --output json)"
+python3 - "$POOL_JSON" "$POOL_ID" "$POOL_NAME" "$TAG" <<'PY'
+import json,sys
+p=json.loads(sys.argv[1])
+assert p.get('Id')==sys.argv[2] and p.get('Name')==sys.argv[3] and p.get('RunTag')==sys.argv[4] and p.get('Protection')=='INACTIVE'
+print('削除対象PoolのID・名前・RunTag・DeletionProtectionを照合しました。')
+PY
+unset POOL_JSON
+aws cognito-idp describe-user-pool-client --region "$REGION" --user-pool-id "$POOL_ID" --client-id "$CLIENT_ID" --query 'UserPoolClient.{ClientId:ClientId,Name:ClientName,HasSecret:ClientSecret!=`null`,Callbacks:CallbackURLs,Scopes:AllowedOAuthScopes,Flows:AllowedOAuthFlows}' --output table
+if [[ "$USER_CREATED" == 1 ]]; then aws cognito-idp admin-get-user --region "$REGION" --user-pool-id "$POOL_ID" --username "$USER_NAME" --query '{Username:Username,Enabled:Enabled}' --output table; fi
+aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --query 'DomainDescription.{UserPoolId:UserPoolId,Status:Status}' --output table
+```
+
+以下はRunTagで特定した専用Poolだけが対象です。削除直前に表示値を確認します。所有するprefix domainを先に切り離し、消失を待ってから利用者とPoolを削除します（Pool削除でApp ClientとResource Serverも削除されます）。domainが`DELETING`の間は要求を再送しません。
+
+```bash
+[[ "$REGION" == ap-northeast-1 && "$POOL_NAME" == "udemy5-s05-l05-$TAG" ]] || { echo '対象が一致しません。停止してください。'; exit 1; }
+DOMAIN_OWNER="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --query 'DomainDescription.UserPoolId' --output text)"
+[[ "$DOMAIN_OWNER" == "$POOL_ID" ]] || { echo 'Domain ownerが一致しません。停止してください。'; exit 1; }
+aws cognito-idp delete-user-pool-domain --region "$REGION" --user-pool-id "$POOL_ID" --domain "$PREFIX"
+aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --output json
+```
+
+`describe-user-pool-domain`を再照会し、ownerが空になるまで待ちます。`DELETING`中はdelete要求を再送しません。ownerが別Pool IDなら停止します。その後Pool identityを再確認し、架空利用者1人と専用Poolを削除します。
+
+```bash
+aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,Name:Name,RunTag:UserPoolTags.RunTag,Protection:DeletionProtection}' --output table
+POOL_JSON="$(aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,Name:Name,RunTag:UserPoolTags.RunTag,Protection:DeletionProtection}' --output json)"
+python3 - "$POOL_JSON" "$POOL_ID" "$POOL_NAME" "$TAG" <<'PY'
+import json,sys
+p=json.loads(sys.argv[1])
+assert p.get('Id')==sys.argv[2] and p.get('Name')==sys.argv[3] and p.get('RunTag')==sys.argv[4] and p.get('Protection')=='INACTIVE'
+PY
+unset POOL_JSON
+DOMAIN_JSON="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --output json)"
+DOMAIN_OWNER="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("DomainDescription",{}).get("UserPoolId") or "")' <<<"$DOMAIN_JSON")"
+unset DOMAIN_JSON
+[[ -z "$DOMAIN_OWNER" ]] || { echo 'domainがまだ残っています。停止してください。'; exit 1; }
+if [[ "$USER_CREATED" == 1 ]]; then aws cognito-idp admin-delete-user --region "$REGION" --user-pool-id "$POOL_ID" --username "$USER_NAME"; fi
+aws cognito-idp delete-user-pool --region "$REGION" --user-pool-id "$POOL_ID"
+unset DOMAIN_OWNER
+```
+
+削除後はPoolが`ResourceNotFoundException`になり、domain ownerが空であることを確認します。権限または通信エラーは**未確認**であり、削除の証拠ではありません。region、resource名/ID、3つのHTTP結果、料金見積区分、cleanup結果、残課題だけを記録します。password、code、token、account ID、ARNは記録しません。確認後、`$STATE_FILE`にsecretがないことを確かめてから削除し、自分で開いたCloudShell sessionを閉じます。
+
+```bash
+set +e
+POOL_AFTER="$(aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --output json 2>&1)"
+POOL_STATUS=$?
+set -e
+if [[ "$POOL_STATUS" -eq 0 ]]; then echo 'Poolが残っています。状態fileを残します。'; exit 1
+elif [[ "$POOL_AFTER" == *ResourceNotFoundException* ]]; then echo '対象PoolのResourceNotFoundExceptionを確認しました。'
+else echo 'Pool削除は未確認です。状態fileを残してください。'; exit 1; fi
+unset POOL_AFTER
+DOMAIN_JSON="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --output json)"
+DOMAIN_OWNER="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("DomainDescription",{}).get("UserPoolId") or "")' <<<"$DOMAIN_JSON")"
+unset DOMAIN_JSON
+[[ -z "$DOMAIN_OWNER" ]] || { echo 'domain ownerが残っています。状態fileを残してください。'; exit 1; }
+unset DOMAIN_OWNER
+```
+
+```bash
+if grep -Eq 'PASSWORD|SECRET|TOKEN|CODE' "$STATE_FILE"; then echo '状態fileに想定外の秘匿項目があります。値を表示せずに調べてください。'; exit 1; fi
+rm -- "$STATE_FILE"
+```
+
+### 中断後の再開
+
+CloudShell sessionが切れた場合、新しいresourceを作る前に状態fileを照合します。既存fileが1つだけのとき、所有者・通常file・mode `600`・symlinkでないこと・file名・キー集合・東京Region・RunTag・Pool名・prefix・username・ID形式を読み取り専用で検証します。検証済みの固定keyだけをBash変数へ入れ、`source`は使いません。ファイルにsecretやpasswordは保存しません。複数file、値の不一致、照会エラーがあれば停止します。
+
+```bash
+shopt -s nullglob
+EXISTING_STATE=("$HOME"/udemy5-s05-l05-*.env)
+if ((${#EXISTING_STATE[@]} != 1)); then echo '状態fileが1つではありません。停止してください。'; exit 1; fi
+STATE_FILE="${EXISTING_STATE[0]}"
+STATE_VALUES="$(python3 - "$STATE_FILE" <<'PY'
+import os,re,stat,sys
+p=sys.argv[1]; st=os.lstat(p)
+if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode)!=0o600 or st.st_uid!=os.geteuid(): raise SystemExit('安全でない状態fileです。')
+expected={'REGION','TAG','POOL_NAME','PREFIX','USER_NAME','POOL_ID','CLIENT_ID','USER_CREATED'}
+rows={}
+for line in open(p,encoding='ascii'):
+ m=re.fullmatch(r"([A-Z_]+)='([A-Za-z0-9._-]*)'\n?",line)
+ if not m or m.group(1) in rows: raise SystemExit('状態file形式が不正です。')
+ rows[m.group(1)]=m.group(2)
+if set(rows)!=expected: raise SystemExit('状態fileのkey集合が一致しません。')
+t=rows['TAG']; pool=re.fullmatch(r'ap-northeast-1_[A-Za-z0-9]+',rows['POOL_ID'])
+if (rows['REGION']!='ap-northeast-1' or not re.fullmatch(r'\d{14}-\d{1,5}',t)
+ or rows['POOL_NAME']!='udemy5-s05-l05-'+t or rows['PREFIX']!='u5s05-'+t
+ or rows['USER_NAME']!='learner-'+t or rows['USER_CREATED'] not in {'0','1'}
+ or (rows['POOL_ID'] and not pool) or (rows['CLIENT_ID'] and (not rows['POOL_ID'] or not re.fullmatch(r'[A-Za-z0-9]+',rows['CLIENT_ID'])))):
+ raise SystemExit('状態fileの値がS05対象と一致しません。')
+if os.path.basename(p)!='udemy5-s05-l05-'+t+'.env': raise SystemExit('状態file名がRunTagと一致しません。')
+for k in ('REGION','TAG','POOL_NAME','PREFIX','USER_NAME','POOL_ID','CLIENT_ID','USER_CREATED'): print(k+'='+rows[k])
+PY
+)"
+while IFS='=' read -r key value; do case "$key" in REGION) REGION="$value";; TAG) TAG="$value";; POOL_NAME) POOL_NAME="$value";; PREFIX) PREFIX="$value";; USER_NAME) USER_NAME="$value";; POOL_ID) POOL_ID="$value";; CLIENT_ID) CLIENT_ID="$value";; USER_CREATED) USER_CREATED="$value";; *) echo 'Unexpected state key; stop.'; exit 1;; esac; done <<<"$STATE_VALUES"
+unset STATE_VALUES
+save_state() { printf "REGION='%s'\nTAG='%s'\nPOOL_NAME='%s'\nPREFIX='%s'\nUSER_NAME='%s'\nPOOL_ID='%s'\nCLIENT_ID='%s'\nUSER_CREATED='%s'\n" "$REGION" "$TAG" "$POOL_NAME" "$PREFIX" "$USER_NAME" "$POOL_ID" "$CLIENT_ID" "$USER_CREATED" >"$STATE_FILE"; chmod 600 "$STATE_FILE"; }
+if [[ -z "$POOL_ID" ]]; then
+  aws cognito-idp list-user-pools --region "$REGION" --max-results 60 --query "UserPools[?Name=='$POOL_NAME'].[Id,Name]" --output table
+  read -r -p '表示候補のうちRunTagも一致したPool IDを入力。候補なしなら空欄: ' CANDIDATE_POOL_ID
+  if [[ -z "$CANDIDATE_POOL_ID" ]]; then echo 'Pool作成の有無を未確認です。新規作成・削除せず、ListUserPoolsを再確認してください。'; exit 1; fi
+  if [[ ! "$CANDIDATE_POOL_ID" =~ ^ap-northeast-1_[A-Za-z0-9]+$ ]]; then echo 'Pool ID形式が違います。停止してください。'; exit 1; fi
+  POOL_JSON="$(aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$CANDIDATE_POOL_ID" --query 'UserPool.{Id:Id,Name:Name,RunTag:UserPoolTags.RunTag}' --output json)"
+  python3 - "$POOL_JSON" "$CANDIDATE_POOL_ID" "$POOL_NAME" "$TAG" <<'PY'
+import json,sys
+p=json.loads(sys.argv[1])
+if p.get('Id')!=sys.argv[2] or p.get('Name')!=sys.argv[3] or p.get('RunTag')!=sys.argv[4]: raise SystemExit('Pool ID・名前・RunTagが一致しません。停止してください。')
+PY
+  unset POOL_JSON
+  POOL_ID="$CANDIDATE_POOL_ID"; unset CANDIDATE_POOL_ID; save_state
+fi
+POOL_JSON="$(aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,Name:Name,RunTag:UserPoolTags.RunTag}' --output json)"
+python3 - "$POOL_JSON" "$POOL_ID" "$POOL_NAME" "$TAG" <<'PY'
+import json,sys
+p=json.loads(sys.argv[1])
+if p.get('Id')!=sys.argv[2] or p.get('Name')!=sys.argv[3] or p.get('RunTag')!=sys.argv[4]: raise SystemExit('Pool ID・名前・RunTagが一致しません。停止してください。')
+PY
+unset POOL_JSON
+DOMAIN_JSON="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --output json)"
+DOMAIN_OWNER="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("DomainDescription",{}).get("UserPoolId") or "")' <<<"$DOMAIN_JSON")"
+unset DOMAIN_JSON
+if [[ -n "$DOMAIN_OWNER" && "$DOMAIN_OWNER" != "$POOL_ID" ]]; then echo 'prefix domainが別Poolに属します。停止してください。'; exit 1; fi
+aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --query 'DomainDescription.{UserPoolId:UserPoolId,Status:Status}' --output table
+```
+
+照合が成功したらローカル起動を続けるか、停止・cleanup手順へ進みます。ログインpasswordは再開fileに含まれないため、忘れた場合は専用userのpasswordを秘密入力して再設定します。既存resourceの照合前に新規作成しません。
+
+## 参照先
+
+- [Cognito User Pool JWTの検証](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-tokens-verifying-a-jwt.html)
+- [認可endpointとPKCE](https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html)
+- [token endpoint](https://docs.aws.amazon.com/cognito/latest/developerguide/token-endpoint.html)
+- [User Pool issuer形式とDiscovery](https://docs.aws.amazon.com/cognito/latest/developerguide/federation-endpoints.html)
+- [User Pool App Client](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-client-apps.html)
+- [Cognito料金](https://aws.amazon.com/cognito/pricing/)
+- [PyJWT 2.15.1](https://pypi.org/project/PyJWT/2.15.1/)
