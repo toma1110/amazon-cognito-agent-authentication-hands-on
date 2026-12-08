@@ -19,7 +19,7 @@
 | 順 | 講義 | 実習 | 固定版README |
 | ---: | --- | --- | --- |
 | 1 | S04 L04 | 専用User Poolと2種類のApp Clientを用意する | [S04 L04](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/9df914c9723ef43a4b34d1c01f43cc5c2187f688/sections/s04/l04/README.md) |
-| 2 | S05 L05 | PKCEでローカルFAQ APIを呼ぶ | [S05 L05](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/9df914c9723ef43a4b34d1c01f43cc5c2187f688/sections/s05/l05/README.md) |
+| 2 | S05 L05 | PKCEでローカルFAQ APIを呼ぶ | [S05 L05](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/391262ce37c85c58c6c8039961a75939c4b63547/sections/s05/l05/README.md) |
 | 3 | S06 L05 | M2M tokenで更新状況を読む | [S06 L05](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/9df914c9723ef43a4b34d1c01f43cc5c2187f688/sections/s06/l05/README.md) |
 | 4 | S07 L03 | Runtime、Gateway、Lambdaの境界を確認する | [S07 L03](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/947cbc7ffed6cdd91a3a519fc7db5b33443b12b5/sections/s07/l03/README.md) |
 | 5 | S09 L02 | Secret欠落とScope不一致を切り分ける | [S09 L02–L06](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md) |
