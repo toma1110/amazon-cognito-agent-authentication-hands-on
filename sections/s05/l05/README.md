@@ -75,7 +75,9 @@ USER_CREATED=0
 umask 077
 STATE_FILE="$STATE_DIR_REAL/udemy5-s05-l05-${TAG}.env"
 save_state() {
-  cat >"$STATE_FILE" <<EOF
+  local state_tmp
+  state_tmp="$(mktemp "$STATE_DIR_REAL/.udemy5-s05-state-${TAG}.XXXXXX")" || return 1
+  if ! cat >"$state_tmp" <<EOF
 REGION='$REGION'
 TAG='$TAG'
 STATE_DIR='$STATE_DIR_REAL'
@@ -86,7 +88,14 @@ POOL_ID='$POOL_ID'
 CLIENT_ID='$CLIENT_ID'
 USER_CREATED='$USER_CREATED'
 EOF
-  chmod 600 "$STATE_FILE"
+  then
+    rm -f -- "$state_tmp"
+    return 1
+  fi
+  if ! chmod 600 "$state_tmp" || ! mv -f -- "$state_tmp" "$STATE_FILE"; then
+    rm -f -- "$state_tmp"
+    return 1
+  fi
 }
 save_state
 ```
@@ -314,8 +323,8 @@ expected_old={'REGION','TAG','POOL_NAME','PREFIX','USER_NAME','POOL_ID','CLIENT_
 expected_new=expected_old|{'STATE_DIR'}
 rows={}
 for line in open(p,encoding='ascii'):
- m=re.fullmatch(r"([A-Z_]+)='([A-Za-z0-9._-]*)'\n?",line)
- if not m or m.group(1) in rows: raise SystemExit('状態file形式が不正です。')
+ m=re.fullmatch(r"([A-Z_]+)='([A-Za-z0-9._/-]*)'\n?",line)
+ if not m or m.group(1) in rows or (m.group(1)!='STATE_DIR' and '/' in m.group(2)): raise SystemExit('状態file形式が不正です。')
  rows[m.group(1)]=m.group(2)
 if set(rows) not in (expected_old,expected_new): raise SystemExit('状態fileのkey集合が一致しません。')
 t=rows['TAG']; pool=re.fullmatch(r'ap-northeast-1_[A-Za-z0-9]+',rows['POOL_ID'])
