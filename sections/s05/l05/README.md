@@ -11,6 +11,39 @@
 
 ## 1. CloudShellで専用環境を作る
 
+### 状態保存先を確認する（AWS操作より先）
+
+既定では状態fileをCloudShellのhomeへ保存します。homeが満杯の場合だけ、同じBash sessionでこの講義専用の一時directoryを作り、`UDEMY5_STATE_DIR`を全コマンドで使います。HOME自体は変更しません。
+
+```bash
+set -euo pipefail
+set +x
+REGION=ap-northeast-1
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then STATE_DIR="$UDEMY5_STATE_DIR"; else STATE_DIR="$HOME"; fi
+STATE_DIR_REAL="$(realpath -e -- "$STATE_DIR")"
+CURRENT_UID="$(id -u)"
+if [[ "$STATE_DIR_REAL" != "$STATE_DIR" || ! -d "$STATE_DIR_REAL" || -L "$STATE_DIR" || "$(stat -c %u -- "$STATE_DIR_REAL")" != "$CURRENT_UID" ]]; then echo '状態保存先の実体または所有者が一致しません。AWS操作を行わず停止します。'; exit 1; fi
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then
+  if [[ ! "$STATE_DIR_REAL" =~ ^/tmp/udemy5-state-s05-l05-[[:alnum:]]{6}$ || "$(stat -c %a -- "$STATE_DIR_REAL")" != 700 ]]; then echo '一時状態保存先の名前またはmodeが一致しません。停止します。'; exit 1; fi
+elif [[ "$STATE_DIR_REAL" != "$(realpath -e -- "$HOME")" ]]; then echo '既定の状態保存先がCloudShell homeではありません。停止します。'; exit 1; fi
+umask 077
+WRITE_PROBE="$(mktemp "$STATE_DIR_REAL/.udemy5-write-probe-XXXXXX")" || { echo '書き込みprobeを作れません。AWS操作を行わず停止します。'; exit 1; }
+if ! dd if=/dev/zero bs=16384 count=1 status=none | tr '\0' X > "$WRITE_PROBE" || ! python3 -c 'import pathlib,sys; b=pathlib.Path(sys.argv[1]).read_bytes(); assert len(b)==16384 and b==b"X"*16384' "$WRITE_PROBE"; then rm -f -- "$WRITE_PROBE"; echo '状態保存先へ16 KiBを書き込めません。probeだけを削除し停止します。'; exit 1; fi
+PROBE_REAL="$(realpath -e -- "$WRITE_PROBE")"
+if [[ "$(dirname -- "$PROBE_REAL")" != "$STATE_DIR_REAL" || "$(stat -c %u -- "$PROBE_REAL")" != "$CURRENT_UID" ]]; then rm -f -- "$WRITE_PROBE"; echo 'probeの場所か所有者が一致しません。停止します。'; exit 1; fi
+rm -- "$PROBE_REAL"
+[[ ! -e "$PROBE_REAL" ]] || { echo 'probeを削除できません。停止します。'; exit 1; }
+```
+
+homeへの実書き込みが失敗した場合だけ代替を作ります。`mktemp -d`はmode 0700の一意なdirectoryを作成します。次を初回に実行し、作業中の同じBash sessionを保ってください。
+
+```bash
+export UDEMY5_STATE_DIR="$(mktemp -d /tmp/udemy5-state-s05-l05-XXXXXX)"
+stat -c '%a %u %n' -- "$UDEMY5_STATE_DIR"
+```
+
+事前確認ブロックを再実行してからAWS CLIを使います。一時状態保存先は現在のCloudShell環境にだけあります。cleanupとstate file削除まで環境を閉じないでください。再開時も同じpathを使い、pathやstateを確認できなければ新しいdirectoryやPoolを作らず停止します。
+
 まずCloudShellでアカウントとCLI版を確認します。アカウントが指定された学習アカウントでなければ先へ進みません。数値やARNを記録へ貼りません。
 
 ```bash
@@ -25,8 +58,9 @@ python3 -c 'import boto3'
 set -euo pipefail
 set +x
 shopt -s nullglob
-EXISTING_STATE=("$HOME"/udemy5-s05-l05-*.env)
-if ((${#EXISTING_STATE[@]})); then echo '前回の状態fileがあります。再開・cleanup手順で照合してから続けます。'; exit 1; fi
+EXISTING_STATE=("$STATE_DIR_REAL"/udemy5-s05-l05-*.env)
+HOME_EXISTING_STATE=("$HOME"/udemy5-s05-l05-*.env)
+if ((${#EXISTING_STATE[@]})) || { [[ -n "${UDEMY5_STATE_DIR:-}" ]] && ((${#HOME_EXISTING_STATE[@]})); }; then echo '前回の状態fileがあります。overrideを解除し、保存先を読み取り照合してから続けます。'; exit 1; fi
 REGION=ap-northeast-1
 TAG="$(date -u +%Y%m%d%H%M%S)-${RANDOM}"
 POOL_NAME="udemy5-s05-l05-${TAG}"
@@ -39,11 +73,12 @@ POOL_ID=''
 CLIENT_ID=''
 USER_CREATED=0
 umask 077
-STATE_FILE="$HOME/udemy5-s05-l05-${TAG}.env"
+STATE_FILE="$STATE_DIR_REAL/udemy5-s05-l05-${TAG}.env"
 save_state() {
   cat >"$STATE_FILE" <<EOF
 REGION='$REGION'
 TAG='$TAG'
+STATE_DIR='$STATE_DIR_REAL'
 POOL_NAME='$POOL_NAME'
 PREFIX='$PREFIX'
 USER_NAME='$USER_NAME'
@@ -249,42 +284,55 @@ unset DOMAIN_OWNER
 
 ```bash
 if grep -Eq 'PASSWORD|SECRET|TOKEN|CODE' "$STATE_FILE"; then echo '状態fileに想定外の秘匿項目があります。値を表示せずに調べてください。'; exit 1; fi
-rm -- "$STATE_FILE"
+STATE_FILE_REAL="$(realpath -e -- "$STATE_FILE")"
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then
+  if [[ "$STATE_DIR_REAL" != /tmp/udemy5-state-s05-l05-* || "$(stat -c %u -- "$STATE_DIR_REAL")" != "$(id -u)" || "$(stat -c %a -- "$STATE_DIR_REAL")" != 700 ]]; then echo '一時状態保存先を確認できません。残したまま停止します。'; exit 1; fi
+fi
+if [[ "$(dirname -- "$STATE_FILE_REAL")" != "$STATE_DIR_REAL" || -L "$STATE_FILE" || "$(stat -c %u -- "$STATE_FILE_REAL")" != "$(id -u)" || "$(stat -c %a -- "$STATE_FILE_REAL")" != 600 ]]; then echo '状態fileのpath、owner、modeが一致しません。削除せず停止します。'; exit 1; fi
+rm -- "$STATE_FILE_REAL"
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then rmdir -- "$STATE_DIR_REAL"; fi
 ```
 
 ### 中断後の再開
 
-CloudShell sessionが切れた場合、新しいresourceを作る前に状態fileを照合します。既存fileが1つだけのとき、所有者・通常file・mode `600`・symlinkでないこと・file名・キー集合・東京Region・RunTag・Pool名・prefix・username・ID形式を読み取り専用で検証します。検証済みの固定keyだけをBash変数へ入れ、`source`は使いません。ファイルにsecretやpasswordは保存しません。複数file、値の不一致、照会エラーがあれば停止します。
+CloudShell sessionが切れた場合、新しいresourceを作る前に状態fileを照合します。前回と同じ`UDEMY5_STATE_DIR`（未設定なら`$HOME`）を選びます。再開時は書き込みprobeを行わず、以下の読み取り専用directory確認とAWS照合を行います。一時directoryが見つからない場合は作り直さず停止します。既存fileが1つだけのとき、所有者・通常file・mode `600`・symlinkでないこと・file名・キー集合・東京Region・RunTag・Pool名・prefix・username・ID形式を読み取り専用で検証します。検証済みの固定keyだけをBash変数へ入れ、`source`は使いません。ファイルにsecretやpasswordは保存しません。複数file、値の不一致、照会エラーがあれば停止します。
 
 ```bash
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then STATE_DIR="$UDEMY5_STATE_DIR"; else STATE_DIR="$HOME"; fi
+STATE_DIR_REAL="$(realpath -e -- "$STATE_DIR")"
+if [[ "$STATE_DIR_REAL" != "$STATE_DIR" || -L "$STATE_DIR" || "$(stat -c %u -- "$STATE_DIR_REAL")" != "$(id -u)" ]]; then echo '状態保存先を確認できません。停止します。'; exit 1; fi
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then [[ "$STATE_DIR_REAL" =~ ^/tmp/udemy5-state-s05-l05-[[:alnum:]]{6}$ && "$(stat -c %a -- "$STATE_DIR_REAL")" == 700 ]] || { echo '一時状態保存先を確認できません。停止します。'; exit 1; }; else [[ "$STATE_DIR_REAL" == "$(realpath -e -- "$HOME")" ]] || { echo 'home pathが一致しません。停止します。'; exit 1; }; fi
 shopt -s nullglob
-EXISTING_STATE=("$HOME"/udemy5-s05-l05-*.env)
+EXISTING_STATE=("$STATE_DIR_REAL"/udemy5-s05-l05-*.env)
 if ((${#EXISTING_STATE[@]} != 1)); then echo '状態fileが1つではありません。停止してください。'; exit 1; fi
 STATE_FILE="${EXISTING_STATE[0]}"
-STATE_VALUES="$(python3 - "$STATE_FILE" <<'PY'
+STATE_VALUES="$(python3 - "$STATE_FILE" "$STATE_DIR_REAL" <<'PY'
 import os,re,stat,sys
-p=sys.argv[1]; st=os.lstat(p)
+p=sys.argv[1]; state_dir=os.path.realpath(sys.argv[2]); st=os.lstat(p)
 if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode)!=0o600 or st.st_uid!=os.geteuid(): raise SystemExit('安全でない状態fileです。')
-expected={'REGION','TAG','POOL_NAME','PREFIX','USER_NAME','POOL_ID','CLIENT_ID','USER_CREATED'}
+expected_old={'REGION','TAG','POOL_NAME','PREFIX','USER_NAME','POOL_ID','CLIENT_ID','USER_CREATED'}
+expected_new=expected_old|{'STATE_DIR'}
 rows={}
 for line in open(p,encoding='ascii'):
  m=re.fullmatch(r"([A-Z_]+)='([A-Za-z0-9._-]*)'\n?",line)
  if not m or m.group(1) in rows: raise SystemExit('状態file形式が不正です。')
  rows[m.group(1)]=m.group(2)
-if set(rows)!=expected: raise SystemExit('状態fileのkey集合が一致しません。')
+if set(rows) not in (expected_old,expected_new): raise SystemExit('状態fileのkey集合が一致しません。')
 t=rows['TAG']; pool=re.fullmatch(r'ap-northeast-1_[A-Za-z0-9]+',rows['POOL_ID'])
 if (rows['REGION']!='ap-northeast-1' or not re.fullmatch(r'\d{14}-\d{1,5}',t)
  or rows['POOL_NAME']!='udemy5-s05-l05-'+t or rows['PREFIX']!='u5s05-'+t
  or rows['USER_NAME']!='learner-'+t or rows['USER_CREATED'] not in {'0','1'}
  or (rows['POOL_ID'] and not pool) or (rows['CLIENT_ID'] and (not rows['POOL_ID'] or not re.fullmatch(r'[A-Za-z0-9]+',rows['CLIENT_ID'])))):
  raise SystemExit('状態fileの値がS05対象と一致しません。')
-if os.path.basename(p)!='udemy5-s05-l05-'+t+'.env': raise SystemExit('状態file名がRunTagと一致しません。')
-for k in ('REGION','TAG','POOL_NAME','PREFIX','USER_NAME','POOL_ID','CLIENT_ID','USER_CREATED'): print(k+'='+rows[k])
+if os.path.realpath(os.path.dirname(p))!=state_dir or rows.get('STATE_DIR',state_dir)!=state_dir or os.path.basename(p)!='udemy5-s05-l05-'+t+'.env': raise SystemExit('状態file名または保存先が一致しません。')
+if set(rows)==expected_old and state_dir!=os.path.realpath(os.path.expanduser('~')): raise SystemExit('旧形式のstateはCloudShell homeだけで復旧できます。')
+rows.setdefault('STATE_DIR',state_dir)
+for k in ('REGION','TAG','STATE_DIR','POOL_NAME','PREFIX','USER_NAME','POOL_ID','CLIENT_ID','USER_CREATED'): print(k+'='+rows[k])
 PY
 )"
-while IFS='=' read -r key value; do case "$key" in REGION) REGION="$value";; TAG) TAG="$value";; POOL_NAME) POOL_NAME="$value";; PREFIX) PREFIX="$value";; USER_NAME) USER_NAME="$value";; POOL_ID) POOL_ID="$value";; CLIENT_ID) CLIENT_ID="$value";; USER_CREATED) USER_CREATED="$value";; *) echo 'Unexpected state key; stop.'; exit 1;; esac; done <<<"$STATE_VALUES"
+while IFS='=' read -r key value; do case "$key" in REGION) REGION="$value";; TAG) TAG="$value";; STATE_DIR) [[ "$value" == "$STATE_DIR_REAL" ]] || { echo 'State directory mismatch.'; exit 1; };; POOL_NAME) POOL_NAME="$value";; PREFIX) PREFIX="$value";; USER_NAME) USER_NAME="$value";; POOL_ID) POOL_ID="$value";; CLIENT_ID) CLIENT_ID="$value";; USER_CREATED) USER_CREATED="$value";; *) echo 'Unexpected state key; stop.'; exit 1;; esac; done <<<"$STATE_VALUES"
 unset STATE_VALUES
-save_state() { printf "REGION='%s'\nTAG='%s'\nPOOL_NAME='%s'\nPREFIX='%s'\nUSER_NAME='%s'\nPOOL_ID='%s'\nCLIENT_ID='%s'\nUSER_CREATED='%s'\n" "$REGION" "$TAG" "$POOL_NAME" "$PREFIX" "$USER_NAME" "$POOL_ID" "$CLIENT_ID" "$USER_CREATED" >"$STATE_FILE"; chmod 600 "$STATE_FILE"; }
+save_state() { STATE_TMP="$(mktemp "$STATE_DIR_REAL/.udemy5-s05-state-${TAG}.XXXXXX")" || return 1; if ! printf "REGION='%s'\nTAG='%s'\nSTATE_DIR='%s'\nPOOL_NAME='%s'\nPREFIX='%s'\nUSER_NAME='%s'\nPOOL_ID='%s'\nCLIENT_ID='%s'\nUSER_CREATED='%s'\n" "$REGION" "$TAG" "$STATE_DIR_REAL" "$POOL_NAME" "$PREFIX" "$USER_NAME" "$POOL_ID" "$CLIENT_ID" "$USER_CREATED" >"$STATE_TMP"; then rm -f -- "$STATE_TMP"; return 1; fi; chmod 600 "$STATE_TMP"; if ! mv -f -- "$STATE_TMP" "$STATE_FILE"; then rm -f -- "$STATE_TMP"; return 1; fi; }
 if [[ -z "$POOL_ID" ]]; then
   aws cognito-idp list-user-pools --region "$REGION" --max-results 60 --query "UserPools[?Name=='$POOL_NAME'].[Id,Name]" --output table
   read -r -p '表示候補のうちRunTagも一致したPool IDを入力。候補なしなら空欄: ' CANDIDATE_POOL_ID

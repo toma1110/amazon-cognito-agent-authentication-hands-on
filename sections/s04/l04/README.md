@@ -4,6 +4,39 @@
 
 ## 開始条件
 
+### 状態保存先を確認する（AWS操作より先）
+
+既定では状態ファイルをCloudShellのホームへ保存します。ホームが満杯の場合は、同じBashセッションで講義専用の一時directoryを作り、`UDEMY5_STATE_DIR`を以後の全コマンドで使います。HOME自体は変更しません。
+
+```bash
+set -euo pipefail
+set +x
+REGION='ap-northeast-1'
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then STATE_DIR="$UDEMY5_STATE_DIR"; else STATE_DIR="$HOME"; fi
+STATE_DIR_REAL="$(realpath -e -- "$STATE_DIR")"
+CURRENT_UID="$(id -u)"
+if [[ "$STATE_DIR_REAL" != "$STATE_DIR" || ! -d "$STATE_DIR_REAL" || -L "$STATE_DIR" || "$(stat -c %u -- "$STATE_DIR_REAL")" != "$CURRENT_UID" ]]; then echo '状態保存先の実体または所有者が一致しません。AWS操作を行わず停止します。'; exit 1; fi
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then
+  if [[ ! "$STATE_DIR_REAL" =~ ^/tmp/udemy5-state-s04-l04-[[:alnum:]]{6}$ || "$(stat -c %a -- "$STATE_DIR_REAL")" != 700 ]]; then echo '一時状態保存先の名前またはmodeが一致しません。停止します。'; exit 1; fi
+elif [[ "$STATE_DIR_REAL" != "$(realpath -e -- "$HOME")" ]]; then echo '既定の状態保存先がCloudShell homeではありません。停止します。'; exit 1; fi
+umask 077
+WRITE_PROBE="$(mktemp "$STATE_DIR_REAL/.udemy5-write-probe-XXXXXX")" || { echo '書き込みprobeを作れません。AWS操作を行わず停止します。'; exit 1; }
+if ! dd if=/dev/zero bs=16384 count=1 status=none | tr '\0' X > "$WRITE_PROBE" || ! python3 -c 'import pathlib,sys; b=pathlib.Path(sys.argv[1]).read_bytes(); assert len(b)==16384 and b==b"X"*16384' "$WRITE_PROBE"; then rm -f -- "$WRITE_PROBE"; echo '状態保存先へ16 KiBを書き込めません。probeだけを削除し停止します。'; exit 1; fi
+PROBE_REAL="$(realpath -e -- "$WRITE_PROBE")"
+if [[ "$(dirname -- "$PROBE_REAL")" != "$STATE_DIR_REAL" || "$(stat -c %u -- "$PROBE_REAL")" != "$CURRENT_UID" ]]; then rm -f -- "$WRITE_PROBE"; echo 'probeの場所か所有者が一致しません。停止します。'; exit 1; fi
+rm -- "$PROBE_REAL"
+[[ ! -e "$PROBE_REAL" ]] || { echo 'probeを削除できません。停止します。'; exit 1; }
+```
+
+ホームのprobe書き込みが失敗した場合、probeだけが削除されたことを確認してから、必要なら次を一度だけ実行します。`mktemp -d`はmode 0700の一意なdirectoryを作ります。以後、同じBashセッションで再利用してください。
+
+```bash
+export UDEMY5_STATE_DIR="$(mktemp -d /tmp/udemy5-state-s04-l04-XXXXXX)"
+stat -c '%a %u %n' -- "$UDEMY5_STATE_DIR"
+```
+
+この一時保存先は現在のCloudShell環境にだけあります。cleanupと状態ファイル削除の完了まで環境を閉じないでください。再開時は同じパスを指定し、pathやstateを確認できない場合は別directoryを作って再実行せず停止します。
+
 1. AWS IAM Identity Centerで、今回指定された**学習用アカウント**へログインします。既存の本番アカウント、別の受講者のアカウントでは実行しません。
 2. ログイン済みのAWSマネジメントコンソールから **CloudShellのBash** を開きます。CloudShellはコンソールのAWSセッションを使います。アクセスキーを設定したり、`aws configure` や `aws sso login` を実行したりしません。
 3. CloudShellで次を確認します。表示されるAccountとArnが指定された学習用アカウントとロールであることを確認してください。Account番号やArnをREADME、ログ、チャットへ貼らないでください。
@@ -27,12 +60,12 @@
 
 ### 1. 実行変数と再開用ファイル
 
-`TAG`には一意な新しい値が入ります。`STATE_FILE`はCloudShellのホームに置き、作成済みresource ID、復帰用のTAG・設定・一時pathを保存します。secret、token、Account番号、Arnは保存しません。
+`TAG`には一意な新しい値が入ります。`STATE_FILE`は事前に書き込み確認した`STATE_DIR`に置き、作成済みresource ID、`STATE_DIR`、復帰用のTAG・設定・一時pathを保存します。secret、token、Account番号、Arnは保存しません。
 
 ```bash
 set -euo pipefail
 set +x
-if compgen -G "$HOME/udemy5-s04-l04-*.env" > /dev/null; then
+if compgen -G "$STATE_DIR_REAL/udemy5-s04-l04-*.env" > /dev/null || { [[ -n "${UDEMY5_STATE_DIR:-}" ]] && compgen -G "$HOME/udemy5-s04-l04-*.env" > /dev/null; }; then
   echo '前回の状態ファイルがあります。先に対象を照合してcleanupしてください。'
   exit 1
 fi
@@ -49,14 +82,16 @@ JOB_CLIENT_ID=''
 ISSUER=''
 DISCOVERY_URL=''
 JWKS_URI=''
-STATE_FILE="$HOME/udemy5-s04-l04-${TAG}.env"
+STATE_FILE="$STATE_DIR_REAL/udemy5-s04-l04-${TAG}.env"
 
 umask 077
 WORK_DIR="$(mktemp -d "/tmp/udemy5-s04-l04-$TAG.XXXXXX")"
 save_state() {
-  cat >"$STATE_FILE" <<EOF
+  STATE_TMP="$(mktemp "$STATE_DIR_REAL/.udemy5-s04-state-${TAG}.XXXXXX")" || return 1
+  if ! cat >"$STATE_TMP" <<EOF
 REGION='$REGION'
 TAG='$TAG'
+STATE_DIR='$STATE_DIR_REAL'
 WORK_DIR='$WORK_DIR'
 POOL_NAME='$POOL_NAME'
 USER_POOL_ID='$USER_POOL_ID'
@@ -71,7 +106,9 @@ ISSUER='$ISSUER'
 DISCOVERY_URL='$DISCOVERY_URL'
 JWKS_URI='$JWKS_URI'
 EOF
-  chmod 600 "$STATE_FILE"
+  then rm -f -- "$STATE_TMP"; return 1; fi
+  chmod 600 "$STATE_TMP"
+  if ! mv -f -- "$STATE_TMP" "$STATE_FILE"; then rm -f -- "$STATE_TMP"; return 1; fi
 }
 
 USER_POOL_ID=''
@@ -501,17 +538,25 @@ fi
 
 ### 状態を復元して対象を照合
 
-CloudShellを開き直した場合は、`$HOME/udemy5-s04-l04-*.env`から今回の状態ファイルを選びます。複数あるときは、Pool名、`TAG`、日時を照合し、今回の作業と一致する一つだけを使います。`CLIENT_SECRET`は状態ファイルにありません。
+再開時は同じ`UDEMY5_STATE_DIR`（未設定なら`$HOME`）を指定します。再開時は書き込みprobeを行わず、以下の読み取り専用path・owner・mode確認とAWS照合を行います。一時directoryが見つからない、またはAWS環境とstateの対応を確認できない場合は新しいstateやPoolを作らず停止します。`CLIENT_SECRET`は状態ファイルにありません。
 
 ```bash
 set -euo pipefail
 set +x
-ls -1 "$HOME"/udemy5-s04-l04-*.env
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then STATE_DIR="$UDEMY5_STATE_DIR"; else STATE_DIR="$HOME"; fi
+STATE_DIR_REAL="$(realpath -e -- "$STATE_DIR")"
+if [[ "$STATE_DIR_REAL" != "$STATE_DIR" || -L "$STATE_DIR" || "$(stat -c %u -- "$STATE_DIR_REAL")" != "$(id -u)" ]]; then echo '状態保存先を確認できません。AWS操作を行わず停止します。'; exit 1; fi
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then [[ "$STATE_DIR_REAL" =~ ^/tmp/udemy5-state-s04-l04-[[:alnum:]]{6}$ && "$(stat -c %a -- "$STATE_DIR_REAL")" == 700 ]] || { echo '一時状態保存先を確認できません。停止します。'; exit 1; }; else [[ "$STATE_DIR_REAL" == "$(realpath -e -- "$HOME")" ]] || { echo 'home pathが一致しません。停止します。'; exit 1; }; fi
+mapfile -t STATE_CANDIDATES < <(find "$STATE_DIR_REAL" -maxdepth 1 -type f -name 'udemy5-s04-l04-*.env' -print)
+if [[ "${#STATE_CANDIDATES[@]}" -eq 0 ]]; then echo '状態ファイルがありません。新規作成せず停止します。'; exit 1; fi
+ls -l -- "${STATE_CANDIDATES[@]}"
 read -r -p '今回の状態ファイルのパスを入力してください: ' STATE_FILE
-case "$STATE_FILE" in "$HOME"/udemy5-s04-l04-*.env) ;; *) echo "状態ファイルはCloudShell homeのudemy5-s04-l04-*.envに限定してください。"; exit 1 ;; esac
-if [[ ! -f "$STATE_FILE" || -L "$STATE_FILE" || "$(stat -c %a -- "$STATE_FILE")" != "600" ]]; then echo "状態ファイルが未確認です。sourceしません。"; exit 1; fi
+STATE_FILE_REAL="$(realpath -e -- "$STATE_FILE")"
+if [[ "$(dirname -- "$STATE_FILE_REAL")" != "$STATE_DIR_REAL" || ! -f "$STATE_FILE_REAL" || -L "$STATE_FILE" || "$(stat -c %a -- "$STATE_FILE_REAL")" != 600 || "$(stat -c %u -- "$STATE_FILE_REAL")" != "$(id -u)" || ! "$(basename -- "$STATE_FILE_REAL")" =~ ^udemy5-s04-l04-[0-9]{14}-[0-9]{1,5}\.env$ ]]; then echo '状態ファイルのpath、所有者、modeが一致しません。sourceせず停止します。'; exit 1; fi
+STATE_FILE="$STATE_FILE_REAL"
+STATE_DIR="$STATE_DIR_REAL"
 source "$STATE_FILE"
-if [[ ! "$TAG" =~ ^[0-9]{14}-[0-9]{1,5}$ || "$STATE_FILE" != "$HOME/udemy5-s04-l04-$TAG.env" ]]; then echo "State file does not match its recorded TAG."; exit 1; fi
+if [[ ! "$TAG" =~ ^[0-9]{14}-[0-9]{1,5}$ || "$STATE_FILE" != "$STATE_DIR_REAL/udemy5-s04-l04-$TAG.env" || "$STATE_DIR" != "$STATE_DIR_REAL" ]]; then echo "State file does not match its recorded TAG or directory."; exit 1; fi
 if [[ ! "$WORK_DIR" =~ ^/tmp/udemy5-s04-l04-$TAG\.[[:alnum:]]{6}$ ]]; then echo "State file WORK_DIR does not match its recorded TAG."; exit 1; fi
 aws sts get-caller-identity --query '{Account:Account,Arn:Arn}' --output table
 if [[ "$REGION" != 'ap-northeast-1' ]]; then echo 'State region is not the expected Tokyo region.'; exit 1; fi
@@ -742,7 +787,13 @@ if [[ "$TAG" =~ ^[0-9]{14}-[0-9]{1,5}$ && "$WORK_DIR" =~ ^/tmp/udemy5-s04-l04-$T
   fi
   rm -rf -- "$WORK_DIR_REAL"
 fi
-rm -- "$STATE_FILE"
+STATE_FILE_REAL="$(realpath -e -- "$STATE_FILE")"
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then
+  if [[ "$STATE_DIR_REAL" != /tmp/udemy5-state-s04-l04-* || "$(stat -c %u -- "$STATE_DIR_REAL")" != "$(id -u)" || "$(stat -c %a -- "$STATE_DIR_REAL")" != 700 ]]; then echo '一時状態保存先のpath、所有者、modeが一致しません。残したまま停止します。'; exit 1; fi
+fi
+if [[ "$(dirname -- "$STATE_FILE_REAL")" != "$STATE_DIR_REAL" || -L "$STATE_FILE" || "$(stat -c %u -- "$STATE_FILE_REAL")" != "$(id -u)" || "$(stat -c %a -- "$STATE_FILE_REAL")" != 600 ]]; then echo '状態ファイルのpath、所有者、modeが一致しません。削除せず停止します。'; exit 1; fi
+rm -- "$STATE_FILE_REAL"
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then rmdir -- "$STATE_DIR_REAL"; fi
 ```
 
 ## 参照したAWS仕様

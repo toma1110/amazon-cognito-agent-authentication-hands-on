@@ -10,6 +10,38 @@
 
 ## 前提
 
+### 状態保存先を確認する（AWS CLI確認より先）
+
+既定では状態fileをCloudShellのhomeへ保存します。homeが満杯の場合だけ、同じBash sessionでこの講義専用の一時directoryを作り、`UDEMY5_STATE_DIR`を全コマンドに使います。HOME自体は変更しません。
+
+```bash
+set -euo pipefail
+set +x
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then STATE_DIR="$UDEMY5_STATE_DIR"; else STATE_DIR="$HOME"; fi
+STATE_DIR_REAL="$(realpath -e -- "$STATE_DIR")"
+CURRENT_UID="$(id -u)"
+if [[ "$STATE_DIR_REAL" != "$STATE_DIR" || ! -d "$STATE_DIR_REAL" || -L "$STATE_DIR" || "$(stat -c %u -- "$STATE_DIR_REAL")" != "$CURRENT_UID" ]]; then echo '状態保存先を確認できません。AWS操作を行わず停止します。'; exit 1; fi
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then
+  if [[ ! "$STATE_DIR_REAL" =~ ^/tmp/udemy5-state-s06-l05-[[:alnum:]]{6}$ || "$(stat -c %a -- "$STATE_DIR_REAL")" != 700 ]]; then echo '一時状態保存先の名前またはmodeが一致しません。停止します。'; exit 1; fi
+elif [[ "$STATE_DIR_REAL" != "$(realpath -e -- "$HOME")" ]]; then echo '既定の保存先がCloudShell homeではありません。停止します。'; exit 1; fi
+umask 077
+WRITE_PROBE="$(mktemp "$STATE_DIR_REAL/.udemy5-write-probe-XXXXXX")" || { echo 'probeを作れません。AWS CLI確認前に停止します。'; exit 1; }
+if ! dd if=/dev/zero bs=16384 count=1 status=none | tr '\0' X > "$WRITE_PROBE" || ! python3 -c 'import pathlib,sys; b=pathlib.Path(sys.argv[1]).read_bytes(); assert len(b)==16384 and b==b"X"*16384' "$WRITE_PROBE"; then rm -f -- "$WRITE_PROBE"; echo '状態保存先へ16 KiBを書き込めません。probeだけを削除し停止します。'; exit 1; fi
+PROBE_REAL="$(realpath -e -- "$WRITE_PROBE")"
+if [[ "$(dirname -- "$PROBE_REAL")" != "$STATE_DIR_REAL" || "$(stat -c %u -- "$PROBE_REAL")" != "$CURRENT_UID" ]]; then rm -f -- "$WRITE_PROBE"; echo 'probeの場所または所有者が一致しません。停止します。'; exit 1; fi
+rm -- "$PROBE_REAL"
+[[ ! -e "$PROBE_REAL" ]] || { echo 'probeを削除できません。停止します。'; exit 1; }
+```
+
+homeへのprobeが失敗した場合、失敗したprobeだけが消えたことを確認し、必要なら一度だけ次を実行します。`mktemp -d`は一意な講義専用名のmode 0700 directoryを作成します。
+
+```bash
+export UDEMY5_STATE_DIR="$(mktemp -d /tmp/udemy5-state-s06-l05-XXXXXX)"
+stat -c '%a %u %n' -- "$UDEMY5_STATE_DIR"
+```
+
+その後、上の事前確認を実行し、成功してからAWS CLI確認を始めます。同じBash sessionをcleanupとstate file削除まで保ちます。一時保存先は現在のCloudShell環境にのみあります。再開できないpathやstateを新しく作り直してはいけません。
+
 1. AWS IAM Identity Centerの既存セッションで指定された学習アカウントへログインし、ログイン済みコンソールから東京リージョンのCloudShell Bashを開きます。アクセスキー、`aws configure`、`aws sso login` は使いません。
 2. account/roleの確認は画面上で行い、番号やARNをREADME、履歴、チャットへ貼りません。コマンドを実行する場合も、値を記録せず、指定アカウントと一致するかだけ確認します。
 3. この手順はAWS CLI v2.42.0で確認しています。下の確認でCLIが `--issuer-configuration` を扱えることを確かめます。項目が見つからない場合はリソースを作成せず、AWS公式更新手順に従ってCLIを更新してからCloudShellを開き直します。User Poolの `IssuerConfiguration.Type` とDiscoveryのissuer/JWKSを照会できる権限も必要です。権限不足なら追加権限を自分で広げず、権限セット管理者へ確認します。
@@ -38,7 +70,7 @@ sha256sum exercise.py requirements.txt
 set -euo pipefail
 set +x
 REGION='ap-northeast-1'
-if compgen -G "$HOME/udemy5-s06-l05-*.env" >/dev/null; then
+if compgen -G "$STATE_DIR_REAL/udemy5-s06-l05-*.env" >/dev/null || { [[ -n "${UDEMY5_STATE_DIR:-}" ]] && compgen -G "$HOME/udemy5-s06-l05-*.env" >/dev/null; }; then
   echo '既存の状態ファイルがあります。中断・削除の手順で所有対象を照合してください。'
   exit 1
 fi
@@ -49,13 +81,15 @@ DOMAIN_HOST="${DOMAIN_PREFIX}.auth.${REGION}.amazoncognito.com"
 POOL_ID=''
 CLIENT_ID=''
 CLIENT_SECRET=''
-STATE_FILE="$HOME/udemy5-s06-l05-${TAG}.env"
+STATE_FILE="$STATE_DIR_REAL/udemy5-s06-l05-${TAG}.env"
 WORK_DIR="$(mktemp -d "/tmp/udemy5-s06-l05-${TAG}.XXXXXX")"
 umask 077
 save_state() {
-  cat >"$STATE_FILE" <<EOF
+  STATE_TMP="$(mktemp "$STATE_DIR_REAL/.udemy5-s06-state-${TAG}.XXXXXX")" || return 1
+  if ! cat >"$STATE_TMP" <<EOF
 REGION='$REGION'
 TAG='$TAG'
+STATE_DIR='$STATE_DIR_REAL'
 WORK_DIR='$WORK_DIR'
 POOL_NAME='$POOL_NAME'
 POOL_ID='$POOL_ID'
@@ -63,7 +97,9 @@ DOMAIN_PREFIX='$DOMAIN_PREFIX'
 DOMAIN_HOST='$DOMAIN_HOST'
 CLIENT_ID='$CLIENT_ID'
 EOF
-  chmod 600 "$STATE_FILE"
+  then rm -f -- "$STATE_TMP"; return 1; fi
+  chmod 600 "$STATE_TMP"
+  if ! mv -f -- "$STATE_TMP" "$STATE_FILE"; then rm -f -- "$STATE_TMP"; return 1; fi
 }
 save_state
 ```
@@ -217,23 +253,33 @@ token_or_secret_printed=false
 
 ## 4. 中断・削除
 
-状態fileはshell scriptとして `source` しません。再開時は候補を1つに絞り、次のparserのように許可したkeyと単純な文字列値だけを読みます。0件または複数件、重複・不足key、shell構文、想定外文字があれば停止します。parserは値を表示しません。
+状態fileはshell scriptとして `source` しません。再開時は前回と同じ`UDEMY5_STATE_DIR`（未設定なら`$HOME`）を指定し、読み取り専用でpath・owner・modeを照合します。再開ではwrite probeを実行しません。一時directoryが見つからない場合は作り直さず停止します。候補を1つに絞り、次のparserのように許可したkeyと単純な文字列値だけを読みます。0件または複数件、重複・不足key、shell構文、想定外文字があれば停止します。parserは値を表示しません。
 
 ```bash
 set -euo pipefail
 set +x
-mapfile -t STATE_FILES < <(find "$HOME" -maxdepth 1 -type f -name 'udemy5-s06-l05-*.env' -print)
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then STATE_DIR="$UDEMY5_STATE_DIR"; else STATE_DIR="$HOME"; fi
+STATE_DIR_REAL="$(realpath -e -- "$STATE_DIR")"
+if [[ "$STATE_DIR_REAL" != "$STATE_DIR" || -L "$STATE_DIR" || "$(stat -c %u -- "$STATE_DIR_REAL")" != "$(id -u)" ]]; then echo '状態保存先を確認できません。停止します。'; exit 1; fi
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then [[ "$STATE_DIR_REAL" =~ ^/tmp/udemy5-state-s06-l05-[[:alnum:]]{6}$ && "$(stat -c %a -- "$STATE_DIR_REAL")" == 700 ]] || { echo '一時状態保存先を確認できません。停止します。'; exit 1; }; else [[ "$STATE_DIR_REAL" == "$(realpath -e -- "$HOME")" ]] || { echo 'home pathが一致しません。停止します。'; exit 1; }; fi
+mapfile -t STATE_FILES < <(find "$STATE_DIR_REAL" -maxdepth 1 -type f -name 'udemy5-s06-l05-*.env' -print)
 if [[ "${#STATE_FILES[@]}" -ne 1 ]]; then
   echo '状態fileが一意ではありません。停止します。'
   exit 1
 fi
 STATE_FILE="${STATE_FILES[0]}"
-STATE_JSON="$(python3 - "$STATE_FILE" <<'PY'
+STATE_JSON="$(python3 - "$STATE_FILE" "$STATE_DIR_REAL" <<'PY'
 import json, re, sys
 from pathlib import Path
-allowed = {'REGION','TAG','WORK_DIR','POOL_NAME','POOL_ID','DOMAIN_PREFIX','DOMAIN_HOST','CLIENT_ID'}
+allowed_old = {'REGION','TAG','WORK_DIR','POOL_NAME','POOL_ID','DOMAIN_PREFIX','DOMAIN_HOST','CLIENT_ID'}
+allowed = allowed_old | {'STATE_DIR'}
 path = Path(sys.argv[1]).resolve()
-if path.parent != Path.home().resolve() or not path.name.startswith('udemy5-s06-l05-') or path.suffix != '.env':
+state_dir = Path(sys.argv[2]).resolve(strict=True)
+import os, stat
+st = os.lstat(sys.argv[1])
+if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o600 or st.st_uid != os.geteuid():
+    raise SystemExit('Unsafe state file owner or mode')
+if path.parent != state_dir or not path.name.startswith('udemy5-s06-l05-') or path.suffix != '.env':
     raise SystemExit('Unexpected state file path')
 state = {}
 for line in path.read_text(encoding='utf-8').splitlines():
@@ -241,8 +287,11 @@ for line in path.read_text(encoding='utf-8').splitlines():
     if not match or match.group(1) not in allowed or match.group(1) in state:
         raise SystemExit('Unexpected state file content')
     state[match.group(1)] = match.group(2)
-if set(state) != allowed or state['REGION'] != 'ap-northeast-1':
+if set(state) not in (allowed_old, allowed) or state['REGION'] != 'ap-northeast-1' or state.get('STATE_DIR', str(state_dir)) != str(state_dir):
     raise SystemExit('Incomplete or unexpected state')
+if set(state) == allowed_old and state_dir != Path.home().resolve():
+    raise SystemExit('Legacy state is recoverable from CloudShell home only')
+state.setdefault('STATE_DIR', str(state_dir))
 if not re.fullmatch(r'\d{14}-\d+', state['TAG']):
     raise SystemExit('Unexpected run tag')
 if state['POOL_ID'] and not re.fullmatch(r'ap-northeast-1_[A-Za-z0-9]+', state['POOL_ID']):
@@ -266,6 +315,7 @@ CLIENT_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["CLIENT_ID"
 DOMAIN_PREFIX="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["DOMAIN_PREFIX"])' <<<"$STATE_JSON")"
 POOL_NAME="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["POOL_NAME"])' <<<"$STATE_JSON")"
 TAG="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["TAG"])' <<<"$STATE_JSON")"
+STATE_DIR="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["STATE_DIR"])' <<<"$STATE_JSON")"
 WORK_DIR="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["WORK_DIR"])' <<<"$STATE_JSON")"
 unset STATE_JSON
 ```
@@ -396,25 +446,27 @@ fi
 echo 'DOMAIN_STATUS=UNREGISTERED DOMAIN_OWNER_NONE=true DEDICATED_POOL_ABSENT=true'
 ```
 
-一時作業の終了後は検証serverを停止し、`WORK_DIR` 内のvenvと一時ファイルを消し、状態fileは残存確認完了後に削除します。`rm -rf` 前に `WORK_DIR` が `/tmp/udemy5-s06-l05-` で始まること、`STATE_FILE` がCloudShell home直下のこのrunの名前であることを解決済み絶対pathで確認します。後片付けを確認するまでCloudShell sessionを終了しません。
+一時作業の終了後は検証serverを停止し、`WORK_DIR` 内のvenvと一時ファイルを消し、状態fileは残存確認完了後に削除します。`rm -rf` 前に `WORK_DIR` と`STATE_FILE`の解決済み絶対path、所有者、mode、`STATE_DIR`との対応を照合します。後片付けを確認するまでCloudShell sessionを終了しません。
 
 AWS側の2つの不在確認が終わり、検証プログラムが終了している場合だけ、次のコマンドでこのrun専用の一時directoryとstate fileを削除します。path照合に失敗した場合は削除せず停止してください。
 
 ```bash
-HOME_REAL="$(realpath -e -- "$HOME")"
+STATE_DIR_REAL="$(realpath -e -- "$STATE_DIR")"
 WORK_DIR_REAL="$(realpath -e -- "$WORK_DIR")"
 STATE_FILE_REAL="$(realpath -e -- "$STATE_FILE")"
 case "$WORK_DIR_REAL" in
   /tmp/udemy5-s06-l05-*) ;;
   *) echo 'Unexpected work directory; stop without deleting.'; exit 1 ;;
 esac
-if [[ "$STATE_FILE_REAL" != "$HOME_REAL/udemy5-s06-l05-${TAG}.env" ]]; then
+if [[ "$(dirname -- "$STATE_FILE_REAL")" != "$STATE_DIR_REAL" || "$STATE_FILE_REAL" != "$STATE_DIR_REAL/udemy5-s06-l05-${TAG}.env" || -L "$STATE_FILE" || "$(stat -c %u -- "$STATE_FILE_REAL")" != "$(id -u)" || "$(stat -c %a -- "$STATE_FILE_REAL")" != 600 ]]; then
   echo 'Unexpected state file path; stop without deleting.'
   exit 1
 fi
+if [[ -n "${UDEMY5_STATE_DIR:-}" && ( "$STATE_DIR_REAL" != /tmp/udemy5-state-s06-l05-* || "$(stat -c %u -- "$STATE_DIR_REAL")" != "$(id -u)" || "$(stat -c %a -- "$STATE_DIR_REAL")" != 700 ) ]]; then echo 'Unexpected state directory; stop without deleting.'; exit 1; fi
 printf 'Cleanup targets verified: %s and %s\n' "$WORK_DIR_REAL" "$STATE_FILE_REAL"
 rm -rf -- "$WORK_DIR_REAL"
-rm -f -- "$STATE_FILE_REAL"
+rm -- "$STATE_FILE_REAL"
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then rmdir -- "$STATE_DIR_REAL"; fi
 echo 'LOCAL_TEMPORARY_FILES_REMOVED=true'
 ```
 
