@@ -1,28 +1,44 @@
-# Amazon Cognito実践講座 ハンズオン教材
+# Amazon Cognito 認証・認可ハンズオン
 
-このリポジトリは、AWSインフラエンジニアがAmazon Cognitoを使った認証・認可を学ぶための講座教材を配布する場所です。架空の社内FAQ検索を題材に、ブラウザーを使う利用者と、無人で動く処理の認証・認可を順に確認します。
+このリポジトリには、架空のFAQアプリを題材にした実習があります。講義順に進み、各実習のREADMEにある専用環境、確認、後片付けの手順に従ってください。AWSリソースを作る実習では、指定された学習用アカウントと東京リージョン `ap-northeast-1` を使います。実在の利用者やデータ、既存のPoolやGatewayは使いません。
 
-## 演習の流れ
+## 開始前に用意するもの
 
-1. **Cognito User Poolとパラメータ**
-   User Pool、利用者用とM2M用のApp Client、Resource ServerとScope、ドメインの役割を整理します。
-2. **ユーザー認証とAPIアクセス**
-   ブラウザーから利用者としてログインし、アクセストークンを使ってローカルの読み取り専用FAQ APIへアクセスする演習を行う予定です。
-3. **M2Mの認証・認可**
-   定期ジョブを想定したアプリケーション主体でトークンを取得し、FAQの更新状況を読む演習を行う予定です。
-4. **AgentCore RuntimeとGatewayの認証・認可**
-   RuntimeとGatewayへの認証、およびGatewayからLambdaを呼び出す権限を確認する演習を行う予定です。
-5. **認証・認可エラーの切り分け**
-   トークンや設定の不一致を一つずつ確認し、要求がどの境界で止まるかを調べる演習を行う予定です。
-6. **本番運用・セキュリティ・片付け**
-   シークレット、最小権限、費用と監査を確認し、演習で作成したリソースを片付ける手順を扱う予定です。
+- 指定された学習用AWSアカウントにログイン済みのAWS IAM Identity Centerセッション
+- AWSマネジメントコンソールと、そこから開くCloudShell Bash
+- AWS CLI v2。各READMEで追加のバージョン要件が指定されている場合はその条件に従います
+- 第5章では、手元のWindows、macOSまたはLinux端末にPython 3.11以降とChrome。CloudShellだけで完結する手順ではありません
+- 第6章では、READMEに記載された演習ファイルをCloudShellへアップロードできること
 
-## 準備状況
+アクセスキーを作成したり、`aws configure` や `aws sso login` で別の認証情報を設定したりしません。作業前に、コンソールで指定の学習用アカウントと東京リージョンを選んだことを確かめ、CloudShellのSTSに表示されるアカウントが指定と一致するかを確認してください。アカウントが一致しない場合や、リージョンが `ap-northeast-1` でない場合は、実習コマンドを実行せずに停止してください。アカウント番号、ARN、パスワード、Client Secret、認可コード、トークンはREADME、端末履歴、共有記録へ貼り付けません。shell trace (`set -x`) を有効にしないでください。
 
-演習手順と配布物は準備中です。現時点でこのリポジトリに含まれるのはこのREADMEだけです。各演習の手順、コマンド、設定値、使用するAWS環境が確認できるまでは、演習を実行しないでください。
+## 講義順に実習する
 
-講座の前提は、IAMとAWSの基本操作、HTTPSでAPIを呼び出す操作、CloudWatch Logsを開く操作の基礎です。演習を実施する際は、教材で対象を示す専用のAWS環境を用意し、その対象を作成・削除できる権限が必要です。必要なツールとバージョン、リージョン、具体的な権限は、確認済みの手順とあわせて案内します。AWSの利用料金が発生する場合があります。
+各リンクは配布する固定コミットの教材です。第9章の5講は一つのREADMEにまとまっています。
 
-## 資格情報の取り扱い
+| 順 | 講義 | 実習 | 固定版README |
+| ---: | --- | --- | --- |
+| 1 | S04 L04 | 専用User Poolと2種類のApp Clientを用意する | [S04 L04](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/c597fac7317cdc360464e870e3069f3adca194ca/sections/s04/l04/README.md) |
+| 2 | S05 L05 | PKCEでローカルFAQ APIを呼ぶ | [S05 L05](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/6bcec9870385863b8f0ff978783d06591665bfd1/sections/s05/l05/README.md) |
+| 3 | S06 L05 | M2M tokenで更新状況を読む | [S06 L05](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/b239537debfa74930e41d07b9f74511eafe83bb3/sections/s06/l05/README.md) |
+| 4 | S07 L03 | Runtime、Gateway、Lambdaの境界を確認する | [S07 L03](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/947cbc7ffed6cdd91a3a519fc7db5b33443b12b5/sections/s07/l03/README.md) |
+| 5 | S09 L02 | Secret欠落とScope不一致を切り分ける | [S09 L02–L06](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md) |
+| 6 | S09 L03 | allowedClients不一致を切り分ける | [S09 L02–L06](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md) |
+| 7 | S09 L04 | Discovery URLとHTTPS schemeを確認する | [S09 L02–L06](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md) |
+| 8 | S09 L05 | Runtime IDとARNを区別する | [S09 L02–L06](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md) |
+| 9 | S09 L06 | トークン期限とIAM権限不足を区別する | [S09 L02–L06](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md) |
+| 10 | S10 L04 | 検証環境を依存関係順に片付ける | [S10 L04](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/973ce37a0974b85c04300de4d7733979e1a4ad27/sections/s10/l04/README.md) |
 
-実際のClient Secret、パスワード、アクセストークン、個人情報を、ソースコード、Issue、ログ、画面共有や提出物に記載しないでください。演習では、確認済みの手順で案内される教材用の値を使用してください。
+## 環境を分けて引き継ぐ
+
+S04 L04、S05 L05、S06 L05は、それぞれ専用のPool、状態ファイル、後片付け手順を持つ別の実習です。前の実習のPoolを次の実習へ流用せず、各READMEで作成した対象だけを照合して削除します。S05ではローカル端末でPythonの読み取り専用APIを起動し、Chromeから `localhost` で確認します。サーバーをLANへ公開したり、ポート転送したりしません。
+
+S07 L03は、専用環境を作成し、許可・拒否の比較を行い、その環境を片付ける一続きの実習です。最初の一度はREADMEどおり `provision`、`test`、`cleanup` まで完了します。ここを終えた後、S09 L02–L06を始めるには、**S07 L03の固定版を使って別の新しい専用環境を準備・作成します**。2回目はREADMEの教材取得と準備、`provision` までを行い、S07の `test` と `cleanup` は実行しません。作成した同じ環境、作業ディレクトリ、状態ファイルをS09の5ケースへ引き継ぎます。S09のケースは順に1つずつ実行し、完了したケースを再実行しません。
+
+S10 L04は、この**S09で使った同じ専用環境と状態ファイル**を片付ける手順です。S09が終わったら新しい要求を送らず、S10のcleanupを実行します。終了コードが0で、`DEDICATED_AWS_CLEANUP_FINISHED=true` が出たことを確認し、READMEに沿って専用リソースの不在を読み戻してから作業ファイルを削除します。ログやAPIへのアクセス拒否はリソース不在の証明になりません。状態ファイルを失った、対象が一致しない、処理が途中で止まった場合は、作り直したり削除を推測したりせず、そのREADMEの停止・確認手順に従ってください。
+
+## 費用とデータの扱い
+
+AWS利用料が発生することがあります。料金と見積りは各固定版READMEの記載と公式料金ページを確認してください。金額は実行量、アカウント条件、料金改定で変わり、事前見積りは請求額の保証ではありません。想定外の再試行を行う前に、作成済みリソースと追加費用を確認します。請求額をBillingで確認していない場合は「未確認」と扱ってください。
+
+教材は架空の利用者とFAQデータを使います。秘密情報やトークンをファイルや共有記録に残さず、各実習が指定する専用リソースだけを操作してください。講義別READMEの手順が実行可能であることと、この案内が全実習を通して確認済みであることは別です。このルートREADMEは入口と環境の引き継ぎを案内するもので、通し実行済みの証明ではありません。
