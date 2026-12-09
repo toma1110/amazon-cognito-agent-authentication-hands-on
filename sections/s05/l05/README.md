@@ -132,7 +132,11 @@ aws cognito-idp set-ui-customization --region "$REGION" --user-pool-id "$POOL_ID
 aws cognito-idp describe-user-pool-client --region "$REGION" --user-pool-id "$POOL_ID" --client-id "$CLIENT_ID" --query 'UserPoolClient.{Name:ClientName,ClientId:ClientId,HasSecret:ClientSecret!=`null`,Flows:AllowedOAuthFlows,Scopes:AllowedOAuthScopes,Callbacks:CallbackURLs,Providers:SupportedIdentityProviders}' --output json
 ```
 
-架空のネイティブユーザーを1人だけ作ります。表示してよい確認用ユーザー名`$USER_NAME`を確認し、必要なら記録します。パスワードはCloudShellの非表示入力から一時変数と標準入力だけで渡し、コマンド引数・画面表示・ファイル・履歴には残しません。後でローカルの公式Cognitoログイン画面で使うため、演習中は同じ値を保持してください。既存の実在利用者は使いません。`SUPPRESS`によりCognitoから招待を送信しません。
+### 演習用パスワードの準備
+
+架空のネイティブユーザーを1人だけ作ります。表示してよい確認用ユーザー名`$USER_NAME`を確認し、必要なら記録します。受講者はこの実習だけで使うパスワードを新しく決め、CloudShellで非表示入力します。入力の案内には「一時パスワード」と表示されます。ユーザー作成時は `TemporaryPassword` として登録し、直後に同じ値を `Permanent=True` で確定します。設定が完了したら、手元のPCのChromeでCognitoに初めてサインインするときから同じ演習用パスワードを使えます。
+
+実在の利用者は使いません。ほかで使っているパスワードは使い回さないでください。パスワードは標準入力だけで渡し、コマンド引数・画面表示・ファイル・履歴には残しません。`SUPPRESS`によりCognitoから招待を送信しません。
 
 ```bash
 read -rsp 'この架空ユーザー用の強い一時パスワードを入力（非表示）: ' TEMP_PASSWORD; printf '\n'
@@ -216,7 +220,7 @@ macOS/Linuxでは次を実行します。
 ./.venv/bin/python app.py --issuer "<CloudShellで確認したissuer>" --domain "<CloudShellで確認したdomain hostname>" --client-id "<公開App Client ID>"
 ```
 
-ローカルアプリを起動したPC（Windows/macOS/Linux）でChromeを開き、`http://localhost:8765/`へアクセスします。**FAQ検索Scopeでサインイン**を選び、CognitoのHTTPSログイン画面で架空ユーザー名と一時パスワードを入力します。callback後、**VPN**などの検索対象を選び、**アクセストークンでFAQ検索**を押します。期待結果はHTTP 200と、選んだ話題の架空FAQ 1件です。
+ローカルアプリを起動したPC（Windows/macOS/Linux）でChromeを開き、`http://localhost:8765/`へアクセスします。**FAQ検索Scopeでサインイン**を選び、CognitoのHTTPSログイン画面で架空ユーザー名と演習用パスワードを入力します。callback後、**VPN**などの検索対象を選び、**アクセストークンでFAQ検索**を押します。期待結果はHTTP 200と、選んだ話題の架空FAQ 1件です。
 
 続けて**IDトークンでFAQ検索**を押します。期待結果はHTTP 401 `access_token_required`です。APIは署名を確認した後、Scopeより先にトークン種別を検査します。
 
