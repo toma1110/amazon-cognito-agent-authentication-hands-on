@@ -45,7 +45,30 @@ stat -c '%a %u %n' -- "$UDEMY5_STATE_DIR"
 1. AWS IAM Identity Centerの既存セッションで指定された学習アカウントへログインし、ログイン済みコンソールから東京リージョンのCloudShell Bashを開きます。アクセスキー、`aws configure`、`aws sso login` は使いません。
 2. account/roleの確認は画面上で行い、番号やARNをREADME、履歴、チャットへ貼りません。コマンドを実行する場合も、値を記録せず、指定アカウントと一致するかだけ確認します。
 3. この手順はAWS CLI v2.42.0で確認しています。下の確認でCLIが `--issuer-configuration` を扱えることを確かめます。項目が見つからない場合はリソースを作成せず、AWS公式更新手順に従ってCLIを更新してからCloudShellを開き直します。User Poolの `IssuerConfiguration.Type` とDiscoveryのissuer/JWKSを照会できる権限も必要です。権限不足なら追加権限を自分で広げず、権限セット管理者へ確認します。
-4. `README.md`、`exercise.py`、`requirements.txt` の3ファイルを同じCloudShellディレクトリへアップロードします。以降のコマンドはそのディレクトリへ移動してから実行してください。CloudShellのホームは容量が限られるため、venvと一時ファイルは `/tmp` に置きます。複数行のshellコードを貼り付けるときは、引用符や改行が壊れていないことを確認します。
+4. 下のブロックで、CloudShellの `/tmp` に専用のディレクトリを作り、固定版の3ファイルを取得します。取得後の確認と演習コマンドは、そのディレクトリで実行します。CloudShellのホームは容量が限られるため、venvと実行時の一時ファイルは引き続き `/tmp` に置きます。
+
+#### 固定版の演習ファイルを取得する
+
+次のブロックは、元の配布コミットから3ファイルだけをHTTPSで取得します。取得に失敗したときは演習へ進まず、このブロックだけをもう一度実行してください。失敗してもCloudShellのセッションは終了しません。
+
+```bash
+get_udemy5_s06_materials() {
+  local materials_dir base_url
+  materials_dir="$(mktemp -d /tmp/udemy5-s06-materials-XXXXXX)" || { echo '一時ディレクトリを作成できません。'; return 1; }
+  chmod 700 "$materials_dir" || { echo '一時ディレクトリを保護できません。'; return 1; }
+  base_url='https://raw.githubusercontent.com/toma1110/amazon-cognito-agent-authentication-hands-on/9df914c9723ef43a4b34d1c01f43cc5c2187f688/sections/s06/l05'
+  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/README.md" --output "$materials_dir/README.md" || { echo 'README.mdを取得できません。'; return 1; }
+  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/exercise.py" --output "$materials_dir/exercise.py" || { echo 'exercise.pyを取得できません。'; return 1; }
+  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/requirements.txt" --output "$materials_dir/requirements.txt" || { echo 'requirements.txtを取得できません。'; return 1; }
+  cd -- "$materials_dir" || { echo '取得先へ移動できません。'; return 1; }
+}
+if get_udemy5_s06_materials; then
+  printf '固定版の3ファイルを取得しました: %s\n' "$PWD"
+else
+  echo '演習を開始せず、この取得ブロックだけを再実行してください。CloudShellのセッションはそのまま使えます。'
+fi
+unset -f get_udemy5_s06_materials
+```
 
 まずCloudShellでCLIの確認をします。
 
@@ -54,7 +77,7 @@ aws --version
 aws cognito-idp create-user-pool --generate-cli-skeleton input | python3 -c 'import json,sys; assert "IssuerConfiguration" in json.load(sys.stdin); print("IssuerConfiguration support=present")'
 ```
 
-配布ファイルが検証時と同じか、アップロードしたディレクトリで確認します。
+配布ファイルが検証時と同じか、取得した一時ディレクトリで確認します。
 
 ```bash
 sha256sum exercise.py requirements.txt
@@ -205,7 +228,7 @@ python3 -m venv "$WORK_DIR/venv"
 "$WORK_DIR/venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --requirement requirements.txt
 ```
 
-venvは `/tmp` 内だけに作ります。Secretは成功トークン要求1回にだけ使われます。次の関数は対象ClientのSecretをAWS API応答からshell内のlocal変数にだけ取得し、Pythonのstdinへ渡した後すぐ消去します。Secretを表示、引数化、環境変数化、ファイル保存しません。3ファイルをアップロードしたディレクトリへ移動してから実行してください。
+venvは `/tmp` 内だけに作ります。Secretは成功トークン要求1回にだけ使われます。次の関数は対象ClientのSecretをAWS API応答からshell内のlocal変数にだけ取得し、Pythonのstdinへ渡した後すぐ消去します。Secretを表示、引数化、環境変数化、ファイル保存しません。取得した一時ディレクトリ内で実行してください。
 
 ```bash
 run_verification() {
