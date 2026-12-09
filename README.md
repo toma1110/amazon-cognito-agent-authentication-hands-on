@@ -8,7 +8,7 @@
 - AWSマネジメントコンソールと、そこから開くCloudShell Bash
 - AWS CLI v2。各READMEで追加のバージョン要件が指定されている場合はその条件に従います
 - 第5章では、手元のWindows、macOSまたはLinux端末にPython 3.11以降とChrome。CloudShellだけで完結する手順ではありません
-- 第6章では、READMEに記載された演習ファイルをCloudShellへアップロードできること
+- 第6章では、Poolを作成する前に、CloudShellから固定版演習ファイルを取得し、README記載のチェックサムと照合すること
 
 アクセスキーを作成したり、`aws configure` や `aws sso login` で別の認証情報を設定したりしません。作業前に、コンソールで指定の学習用アカウントと東京リージョンを選んだことを確かめ、CloudShellのSTSに表示されるアカウントが指定と一致するかを確認してください。アカウントが一致しない場合や、リージョンが `ap-northeast-1` でない場合は、実習コマンドを実行せずに停止してください。アカウント番号、ARN、パスワード、Client Secret、認可コード、トークンはREADME、端末履歴、共有記録へ貼り付けません。shell trace (`set -x`) を有効にしないでください。
 
@@ -28,6 +28,16 @@
 | 8 | S09 L05 | Runtime IDとARNを区別する | [S09 L02–L06](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md) |
 | 9 | S09 L06 | トークン期限とIAM権限不足を区別する | [S09 L02–L06](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md) |
 | 10 | S10 L04 | 検証環境を依存関係順に片付ける | [S10 L04](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/973ce37a0974b85c04300de4d7733979e1a4ad27/sections/s10/l04/README.md) |
+
+## 準備・再開・片付けの補足
+
+実習一覧の固定版READMEに加え、各講義で必要な準備や再開手順は次の固定版補足を参照してください。
+
+- 第26講｜PCに演習ファイルを用意 [固定版ZIPの取得・展開](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/2b8c0645f6abf31839763e926adbac0f9f2c3449/sections/s05/l05/README.md#L146-L164)
+- 第26講｜演習用パスワードと初回サインイン [パスワード準備の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/c4fcf486f62abd2a52907e7ed7dc414e894a539d/sections/s05/l05/README.md#L135-L139)
+- 第33講｜CloudShellから固定版ファイルを取得・照合 [取得手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/7167f3efeed435b3275922c0bc6008d10613ddb9/sections/s06/l05/README.md#L48-L87)
+- 第9章｜教材の取得・展開をやり直す [第7章の作業ディレクトリと状態ファイルを引き継いで再開](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/07321b928382eea1ff155f51b528361bc24c7c17/sections/s09/README.md#L28-L67)
+- 第59講｜AWS側の完了記録から片付けを再開 [片付けの確認手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/addec5b4ff3954631251c5bc653a24c130433a00/sections/s10/l04/README.md#L7-L12)
 
 ## 環境を分けて引き継ぐ
 
