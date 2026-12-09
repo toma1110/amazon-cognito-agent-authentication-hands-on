@@ -4,8 +4,8 @@
 
 ## 使うものと費用
 
-- ブラウザー（Chrome）、Windows/macOS/LinuxのPython 3.11以降とAWS CLI v2
-- 既存のAWS IAM Identity Centerから指定された学習アカウントへログイン済みのCloudShell Bash。認証情報を設定したCLIや`aws configure`、`aws sso login`は使いません。
+- Windows/macOS/Linux PCでは、ChromeとPython 3.11以降を使います。
+- AWS CLI v2は、既存のAWS IAM Identity Centerから指定された学習アカウントへログイン済みのCloudShell Bashで使います。認証情報を設定したCLIや`aws configure`、`aws sso login`は使いません。
 - リージョンは東京 `ap-northeast-1` 固定。開始前にIdentity Centerで指定された学習用アカウントであることを本人が確認します。README、出力、記録にアカウント番号やARNを転記しません。
 - 2026-12-08確認時点の東京Lite MAU料金は月10,000 MAU無料枠が適用される場合$0。1人の演習ユーザーは同じ月内の2回目サインインでMAUが増えず、無料枠を超える場合の増分見積もりは$0.0055/MAU。実請求額はここでは観測しません。Plus、SMS、メール送信、Multi-Regionは使いません。
 
@@ -145,7 +145,11 @@ unset TEMP_PASSWORD
 
 ## 2. ローカルアプリを準備する
 
-ローカル端末で候補ファイルのフォルダーへ移動します。専用の仮想環境に固定版の検証ライブラリを入れます。端末を他人へ共有せず、HTTPアクセスログやshell traceを有効にしません。
+[採用済み固定版の教材ZIP（commit 391262ce）](https://codeload.github.com/toma1110/amazon-cognito-agent-authentication-hands-on/zip/391262ce37c85c58c6c8039961a75939c4b63547)を手元のPCにダウンロードします。
+
+ZIPを展開し、展開された教材の中で`sections/s05/l05`を開きます。`app.py`と`requirements.txt`があるフォルダーで、以降のローカル端末のコマンドを実行します。
+
+専用の仮想環境に固定版の検証ライブラリを入れます。端末を他人へ共有せず、HTTPアクセスログやshell traceを有効にしません。
 
 ```powershell
 python -m venv .venv
@@ -212,7 +216,7 @@ macOS/Linuxでは次を実行します。
 ./.venv/bin/python app.py --issuer "<CloudShellで確認したissuer>" --domain "<CloudShellで確認したdomain hostname>" --client-id "<公開App Client ID>"
 ```
 
-受講者がWindows/macOS上で実施する場合は、Chromeで`http://localhost:8765/`を開きます。**FAQ検索Scopeでサインイン**を選び、CognitoのHTTPSログイン画面で架空ユーザー名と一時パスワードを入力します。callback後、**VPN**などの検索対象を選び、**アクセストークンでFAQ検索**を押します。期待結果はHTTP 200と、選んだ話題の架空FAQ 1件です。
+ローカルアプリを起動したPC（Windows/macOS/Linux）でChromeを開き、`http://localhost:8765/`へアクセスします。**FAQ検索Scopeでサインイン**を選び、CognitoのHTTPSログイン画面で架空ユーザー名と一時パスワードを入力します。callback後、**VPN**などの検索対象を選び、**アクセストークンでFAQ検索**を押します。期待結果はHTTP 200と、選んだ話題の架空FAQ 1件です。
 
 続けて**IDトークンでFAQ検索**を押します。期待結果はHTTP 401 `access_token_required`です。APIは署名を確認した後、Scopeより先にトークン種別を検査します。
 
