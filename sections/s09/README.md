@@ -25,33 +25,44 @@ AWSの実行対象は`ap-northeast-1`の専用RunTag付き環境だけです。�
 
 S07 READMEで取得した固定ソースの`sections/s07/l03`を`S07_DIR`に、配布されたS09教材のルートを`S09_DIR`に設定します。`WORK_DIR`はS07手順で作成した`/tmp/u5-cog-s07-l03-i601-...`、`EXPECTED_ACCOUNT`はコンソールで選んだ12桁アカウントです。コマンドや記録にアカウント番号を貼りません。
 
-S09教材は、講義のダウンロードリンクに示された40桁コミットから取得します。次はそのコミットを検査し、専用の`WORK_DIR`直下へ展開する例です。`S09_COMMIT`には講義リンクのコミットを入力してください。S07の固定ソースは別の`SOURCE_DIR`のまま保持します。
+### 教材の取得・展開に失敗したとき
+
+第9章教材の取得に使う固定版は、第49講に既にある「ハンズオン手順」リソースのURLに含まれる40桁コミットです。たとえば`693ea97e3cda89501b6a2fdcd869ddd75bd8b876`です。この補足リンクは取得失敗時の手順を案内するもので、`S09_COMMIT`には使いません。取得・展開には、第7章で作成した同じ`WORK_DIR`の中に毎回新しい一時ディレクトリを作ります。再試行では前回の取得先を再利用せず、新しいディレクトリを使います。
+
+S07の固定ソース、CLI、`state.json`、既存のS09取得物はそのまま保持します。失敗した取得先は原因を確認できるよう残します。`S09_DIR`は、S09教材を展開し、S07の固定ソースと専用stateを確認した後でのみ設定します。失敗した場合はAWS操作に進まず、次の取得試行では新しい取得先を作ります。
 
 ```bash
-S09_COMMIT='<講義のS09ダウンロードリンクにある40桁コミット>'
-S09_ARCHIVE="$WORK_DIR/s09-source.tar.gz"
-S09_STAGE="$WORK_DIR/s09-source"
-S09_LIST="$WORK_DIR/s09-source-files.txt"
-if [[ "$S09_COMMIT" =~ ^[0-9a-f]{40}$ ]] &&
-   [[ ! -e "$S09_ARCHIVE" && ! -e "$S09_STAGE" && ! -e "$S09_LIST" ]] &&
-   mkdir -m 700 "$S09_STAGE" &&
-   curl --fail --location --silent --show-error \
-     "https://codeload.github.com/toma1110/amazon-cognito-agent-authentication-hands-on/tar.gz/$S09_COMMIT" \
-     --output "$S09_ARCHIVE" &&
-   tar -tzf "$S09_ARCHIVE" > "$S09_LIST" &&
-   awk 'BEGIN {ok=1} {if ($0 ~ /(^|\/)\.\.(\/|$)/) ok=0} END {exit !ok}' "$S09_LIST" &&
-   tar -xzf "$S09_ARCHIVE" -C "$S09_STAGE" --strip-components=1; then
-  S07_DIR="$SOURCE_DIR"
-  S09_DIR="$S09_STAGE/sections/s09"
-  if [[ -f "$S07_DIR/integrated_runner.py" && -f "$S09_DIR/diagnose.py" && -f "$WORK_DIR/state.json" ]]; then
-    printf '固定S07、S09教材、専用stateを確認しました。\n'
+S09_COMMIT='<講義の既存の第9章演習リソースに示された40桁コミット>'
+unset S09_DIR S09_FETCH_DIR S09_ARCHIVE S09_STAGE S09_LIST
+if [[ "$WORK_DIR" == /tmp/u5-cog-s07-l03-i601-* && -d "$WORK_DIR" &&
+      -f "$SOURCE_DIR/integrated_runner.py" && -f "$WORK_DIR/state.json" &&
+      "$S09_COMMIT" =~ ^[0-9a-f]{40}$ ]] &&
+   S09_FETCH_DIR=$(mktemp -d "$WORK_DIR/s09-fetch-XXXXXX"); then
+  S09_ARCHIVE="$S09_FETCH_DIR/source.tar.gz"
+  S09_STAGE="$S09_FETCH_DIR/source"
+  S09_LIST="$S09_FETCH_DIR/source-files.txt"
+  if curl --fail --location --silent --show-error \
+       "https://codeload.github.com/toma1110/amazon-cognito-agent-authentication-hands-on/tar.gz/$S09_COMMIT" \
+       --output "$S09_ARCHIVE" &&
+     tar -tzf "$S09_ARCHIVE" > "$S09_LIST" &&
+     awk 'BEGIN {ok=1} {if ($0 ~ /(^|\/)\.\.(\/|$)/) ok=0} END {exit !ok}' "$S09_LIST" &&
+     mkdir -m 700 "$S09_STAGE" &&
+     tar -xzf "$S09_ARCHIVE" -C "$S09_STAGE" --strip-components=1; then
+    S07_DIR="$SOURCE_DIR"
+    if [[ -f "$S07_DIR/integrated_runner.py" && -f "$S09_STAGE/sections/s09/diagnose.py" && -f "$WORK_DIR/state.json" ]]; then
+      S09_DIR="$S09_STAGE/sections/s09"
+      printf '固定S07、S09教材、専用stateを確認しました。\n'
+    else
+      unset S09_DIR
+      printf 'S09教材の展開後確認に失敗しました。AWS操作に進まず、今回の取得先を確認してください: %s\n' "$S09_FETCH_DIR" >&2
+    fi
   else
     unset S09_DIR
-    printf '固定S07、S09教材、または専用stateがありません。以降のAWS操作を止めて確認してください。\n' >&2
+    printf 'S09教材の取得または展開に失敗しました。S07の作業状態を保持し、原因を確認してください。今回の取得先: %s\n' "$S09_FETCH_DIR" >&2
   fi
 else
   unset S09_DIR
-  printf 'S09教材の取得または展開に失敗しました。CloudShellを閉じず、状態を確認してください。\n' >&2
+  printf 'S07のWORK_DIR・固定ソース・専用state、またはS09_COMMITを確認してください。取得先は作成していません。\n' >&2
 fi
 ```
 
