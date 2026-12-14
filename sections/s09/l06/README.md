@@ -4,11 +4,13 @@ L06は、専用M2M Clientの5分token、Gatewayの専用Lambda呼び出し権限
 
 ## 実行前
 
-共通READMEの手順で、専用PoolとClientの所有を確認し、専用M2M Clientだけを5分へ設定して設定を読み戻します。アクセスtoken以外の有効期間単位と、他のClient設定が維持されたことも確かめてください。既に5分なら更新要求は送信しません。
+共通[README](../README.md)の手順で、専用PoolとClientの所有を確認し、専用M2M Clientだけを5分へ設定して設定を読み戻します。アクセスtoken以外の有効期間単位と、他のClient設定が維持されたことも確かめてください。既に5分なら更新要求は送信しません。
 
 実習中は固定の読み取りtoolだけを使います。API入力の負例 `{}` はrunnerの送信前guardで拒否し、AWSへ送信しません。正しい`record_id`だけをGatewayへ送り、ローカル検査とAWS応答を別々に記録します。
 
 ## 実行
+
+L06は専用環境で一度だけ実行します。`s09-state.json`にL06が完了済みと記録されている場合や、中断ロック・`started`状態が残る場合は、次のコマンドを再実行せず共通READMEの確認手順に従います。
 
 ```bash
 "$WORK_DIR/cli/bin/python" "$S09_DIR/diagnose.py" --account "$EXPECTED_ACCOUNT" \
@@ -24,3 +26,5 @@ runnerは、まず正しい専用M2M tokenでGatewayの成功を確認します�
 専用fixture全体のtoken endpoint要求は7回でした（Secretなし1回、成功6回）。通常のL02・L03・L06手順の上限は6回です。今回は初回L06試行が正常対照のローカル判定で停止した後、修正版でL06を再実行したため、成功token要求が1回増えました。これはAWS応答の再試行ではありません。
 
 API入力の`{}`は送信しないため、Cognito・Gateway・Lambdaがその入力を拒否した証拠ではありません。確認できるのはこのrunnerのローカルguardと、正しい入力でのGateway成功です。
+
+L06が終わったら追加要求を送らず、[S10 L04の片付け手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/973ce37a0974b85c04300de4d7733979e1a4ad27/sections/s10/l04/README.md)に進みます。同じ環境でS07手順5の`cleanup`は実行しません。

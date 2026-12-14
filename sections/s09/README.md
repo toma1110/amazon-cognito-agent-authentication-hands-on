@@ -1,13 +1,13 @@
 # Section 9: 認証・認可の設定差分を切り分ける
 
-この補足教材では、固定版の第7章教材で作成した**専用の1環境だけ**を使います。設定値を一つずつ確認し、拒否された位置と正常に戻った結果を対応づけます。対象は架空データを返す読み取り専用Lambda、専用Gateway、専用Runtime、専用Cognito Poolです。
+この補足教材では、第7章の固定版を使って用意した**専用の1環境だけ**を使います。設定値を一つずつ確認し、拒否された位置と正常に戻った結果を対応づけます。対象は架空データを返す読み取り専用Lambda、専用Gateway、専用Runtime、専用Cognito Poolです。
 
 ## 何を確認するか
 
 | 講義 | 確認内容 | 根拠の種類 |
 | --- | --- | --- |
 | L02 | M2M Client Secretを送らない要求と、正しいSecretでの復帰 | この実習のCognito応答 |
-| L02 | 許可Scopeと不足Scopeの結果 | #600で実測済み。`faq/status.read` はHTTP 200、`faq/search` はHTTP 403 |
+| L02 | 許可Scopeと不足Scopeの結果 | [第33講の公開版で実測済み](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/9df914c9723ef43a4b34d1c01f43cc5c2187f688/sections/s06/l05/README.md#L239-L250)。`faq/status.read` はHTTP 200、`faq/search` はHTTP 403 |
 | L03 | 同じPool・Issuer・Scopeの別App ClientがGatewayの`allowedClients`で拒否され、元のClientで成功する | この実習のGateway応答 |
 | L04 | Discovery URLとHTTPS schemeの誤りを送信前に拒否する | ローカル入力検査。誤ったURLへ接続せず、資格情報も送りません |
 | L05 | RuntimeのIDとARNの使い分け | ローカルguardとAWSの正しいIDによる読み取り照会。誤った識別子はAWSへ送りません |
@@ -19,54 +19,62 @@ L04のローカル検査は、CognitoやAgentCoreが誤ったURLを拒否した�
 
 ## 使う固定版と対象範囲
 
-第7章のソースは [`947cbc7ffed6cdd91a3a519fc7db5b33443b12b5`](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/947cbc7ffed6cdd91a3a519fc7db5b33443b12b5/sections/s07/l03/README.md) に固定します。S07の手順で**専用環境をprovision**し、同じ`WORK_DIR`と`state.json`を使ってください。S07の`test`は実行しません。追加トークン要求を行い、GatewayのLambda許可を外す旧テストが含まれるためです。
+第7章の操作案内は[固定版のS07手順書](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/1e8ef2c00668e02b6b5f5f9bcf8bfc627b587642/sections/s07/l03/README.md)を使います。手順1〜3を進め、手順3の作成成功表示を確認したら止めてください。同じ端末の`WORK_DIR`、`SOURCE_DIR`、`state.json`をS09へ引き継ぎます。S09用の環境では、手順4の`test`と手順5の`cleanup`を実行しません。準備が途中で止まった場合はS09へ進まず、手順書の停止時の案内に従ってください。照合・実行するS07コードは[`947cbc7ffed6cdd91a3a519fc7db5b33443b12b5`](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/tree/947cbc7ffed6cdd91a3a519fc7db5b33443b12b5/sections/s07/l03)に固定します。S07を一度最後まで試して片付け済みなら、その環境を再利用せず、S09用に手順1〜3を新しく行います。
 
 AWSの実行対象は`ap-northeast-1`の専用RunTag付き環境だけです。実行前にAWSコンソールで選んだアカウントとCloudShellのSTSアカウントが一致することを確認し、既存Poolや他の利用者の権限は変更しません。Foundation Modelは使いません。
 
-S07 READMEで取得した固定ソースの`sections/s07/l03`を`S07_DIR`に、配布されたS09教材のルートを`S09_DIR`に設定します。`WORK_DIR`はS07手順で作成した`/tmp/u5-cog-s07-l03-i601-...`、`EXPECTED_ACCOUNT`はコンソールで選んだ12桁アカウントです。コマンドや記録にアカウント番号を貼りません。
+S07手順2で設定した`SOURCE_DIR`はそのまま使います。次の取得ブロックで`S07_DIR`と`S09_DIR`が自動的に設定されます。`WORK_DIR`はS07手順で作成した`/tmp/u5-cog-s07-l03-i601-...`、`EXPECTED_ACCOUNT`はコンソールで選んだ12桁アカウントです。コマンドや記録にアカウント番号を貼りません。
 
-### 教材の取得・展開に失敗したとき
+### 第9章教材を取得する（初回と再試行）
 
-第9章教材の取得に使う固定版は、第49講に既にある「ハンズオン手順」リソースのURLに含まれる40桁コミットです。たとえば`693ea97e3cda89501b6a2fdcd869ddd75bd8b876`です。この補足リンクは取得失敗時の手順を案内するもので、`S09_COMMIT`には使いません。取得・展開には、第7章で作成した同じ`WORK_DIR`の中に毎回新しい一時ディレクトリを作ります。再試行では前回の取得先を再利用せず、新しいディレクトリを使います。
+初回取得と、取得・展開に失敗した後の再試行では、次の同じブロックを使います。`S09_COMMIT`には検証済みの固定版を設定済みです。講義ページやこの手順書のURLから版番号をコピーして置き換えないでください。初回と失敗後の再試行では、同じ`WORK_DIR`の中に新しい取得先が作られます。S09教材を取得できて`S09_DIR`が設定されたら、このブロックを再実行せず、同じ`WORK_DIR`と`S09_DIR`で次の未実施講義へ進みます。取得先を変えた場合も、実施済みのケースは再実行しません。
 
-S07の固定ソース、CLI、`state.json`、既存のS09取得物はそのまま保持します。失敗した取得先は原因を確認できるよう残します。`S09_DIR`は、S09教材を展開し、S07の固定ソースと専用stateを確認した後でのみ設定します。失敗した場合はAWS操作に進まず、次の取得試行では新しい取得先を作ります。
+S07の固定ソース、CLI、`state.json`、既存のS09取得物はそのまま保持します。失敗した取得先は原因を確認できるよう残します。`S09_DIR`は、S09教材を展開し、S07の固定ソースと専用stateを確認した後でのみ設定します。失敗した場合はAWS操作に進まず、原因を確認してから同じブロックを再実行します。再試行でも前回の取得先は再利用しません。
 
 ```bash
-S09_COMMIT='<講義の既存の第9章演習リソースに示された40桁コミット>'
-unset S09_DIR S09_FETCH_DIR S09_ARCHIVE S09_STAGE S09_LIST
-if [[ "$WORK_DIR" == /tmp/u5-cog-s07-l03-i601-* && -d "$WORK_DIR" &&
+S09_COMMIT='96f939fe84cef6aef2d8c2e739d2023b36b9e36c'
+if [[ -n "${S09_DIR:-}" ]]; then
+  if [[ "$S09_DIR" == "$WORK_DIR"/s09-fetch-*/source/sections/s09 && -f "$S09_DIR/diagnose.py" ]]; then
+    printf 'S09_DIRと教材は取得済みです。取得ブロックを再実行せず、次の未実施講義へ進んでください。\n'
+  else
+    printf '現在の作業ディレクトリに教材を確認できません。取得を重ねず、S09_DIRと作業状態を確認してください。\n' >&2
+  fi
+else
+  unset S09_FETCH_DIR S09_ARCHIVE S09_STAGE S09_LIST
+  if [[ "$WORK_DIR" == /tmp/u5-cog-s07-l03-i601-* && -d "$WORK_DIR" &&
       -f "$SOURCE_DIR/integrated_runner.py" && -f "$WORK_DIR/state.json" &&
       "$S09_COMMIT" =~ ^[0-9a-f]{40}$ ]] &&
-   S09_FETCH_DIR=$(mktemp -d "$WORK_DIR/s09-fetch-XXXXXX"); then
-  S09_ARCHIVE="$S09_FETCH_DIR/source.tar.gz"
-  S09_STAGE="$S09_FETCH_DIR/source"
-  S09_LIST="$S09_FETCH_DIR/source-files.txt"
-  if curl --fail --location --silent --show-error \
+     S09_FETCH_DIR=$(mktemp -d "$WORK_DIR/s09-fetch-XXXXXX"); then
+    S09_ARCHIVE="$S09_FETCH_DIR/source.tar.gz"
+    S09_STAGE="$S09_FETCH_DIR/source"
+    S09_LIST="$S09_FETCH_DIR/source-files.txt"
+    if curl --fail --location --silent --show-error \
        "https://codeload.github.com/toma1110/amazon-cognito-agent-authentication-hands-on/tar.gz/$S09_COMMIT" \
        --output "$S09_ARCHIVE" &&
-     tar -tzf "$S09_ARCHIVE" > "$S09_LIST" &&
-     awk 'BEGIN {ok=1} {if ($0 ~ /(^|\/)\.\.(\/|$)/) ok=0} END {exit !ok}' "$S09_LIST" &&
-     mkdir -m 700 "$S09_STAGE" &&
-     tar -xzf "$S09_ARCHIVE" -C "$S09_STAGE" --strip-components=1; then
-    S07_DIR="$SOURCE_DIR"
-    if [[ -f "$S07_DIR/integrated_runner.py" && -f "$S09_STAGE/sections/s09/diagnose.py" && -f "$WORK_DIR/state.json" ]]; then
-      S09_DIR="$S09_STAGE/sections/s09"
-      printf '固定S07、S09教材、専用stateを確認しました。\n'
+        tar -tzf "$S09_ARCHIVE" > "$S09_LIST" &&
+        awk 'BEGIN {ok=1} {if ($0 ~ /(^|\/)\.\.(\/|$)/) ok=0} END {exit !ok}' "$S09_LIST" &&
+        mkdir -m 700 "$S09_STAGE" &&
+        tar -xzf "$S09_ARCHIVE" -C "$S09_STAGE" --strip-components=1; then
+      S07_DIR="$SOURCE_DIR"
+      if [[ -f "$S07_DIR/integrated_runner.py" && -f "$S09_STAGE/sections/s09/diagnose.py" && -f "$WORK_DIR/state.json" ]]; then
+        S09_DIR="$S09_STAGE/sections/s09"
+        printf '固定S07、S09教材、専用stateを確認しました。\n'
+      else
+        unset S09_DIR
+        printf 'S09教材の展開後確認に失敗しました。AWS操作に進まず、今回の取得先を確認してください: %s\n' "$S09_FETCH_DIR" >&2
+      fi
     else
       unset S09_DIR
-      printf 'S09教材の展開後確認に失敗しました。AWS操作に進まず、今回の取得先を確認してください: %s\n' "$S09_FETCH_DIR" >&2
+      printf 'S09教材の取得または展開に失敗しました。S07の作業状態を保持し、原因を確認してください。今回の取得先: %s\n' "$S09_FETCH_DIR" >&2
     fi
   else
     unset S09_DIR
-    printf 'S09教材の取得または展開に失敗しました。S07の作業状態を保持し、原因を確認してください。今回の取得先: %s\n' "$S09_FETCH_DIR" >&2
+    printf 'S07のWORK_DIR・固定ソース・専用state、またはS09_COMMITを確認してください。取得先は作成していません。\n' >&2
   fi
-else
-  unset S09_DIR
-  printf 'S07のWORK_DIR・固定ソース・専用state、またはS09_COMMITを確認してください。取得先は作成していません。\n' >&2
 fi
 ```
 
-この補足runnerはS07の全12ファイルのGit blob IDを検査し、固定版以外のソースを拒否します。`--work-dir`にはS07の専用`/tmp/u5-cog-s07-l03-i601-...`ディレクトリ、`--s07-dir`には同じ固定版の`sections/s07/l03`を指定します。S07の`state.json`と`outcomes.json`は私有状態です。表示、転記、共有をしないでください。
+この補足runnerはS07の全12ファイルのGit blob IDを検査し、固定版以外のソースを拒否します。`--work-dir`にはS07の専用`/tmp/u5-cog-s07-l03-i601-...`ディレクトリ、`--s07-dir`には同じ固定版の`sections/s07/l03`を指定します。S07の`state.json`、`outcomes.json`とS09の`s09-state.json`は私有状態です。表示、転記、共有をしないでください。
 
 ## L06用に専用M2M Clientを5分へ設定する
 
@@ -165,30 +173,20 @@ PY
 
 ## ケースを一つずつ実行する
 
-ケースは順番に、1プロセスずつ実行します。別ケースと同時に起動しません。`s09-state.json`のケース記録を見て、完了済みケースは再実行しないでください。中断ロックや`started`状態が残った場合は、追加リクエストを送らず、私有stateとAWS readbackを確認します。
+ケースは第49〜53講の順に一つずつ、各講義の手順にあるコマンドを一度だけ実行します。別ケースと同時に起動せず、完了済みのケースを再実行しません。`s09-state.json`に完了済みの記録がある講義は、その講義のコマンドを再実行しないでください。中断ロックや`started`状態が残った場合は追加リクエストを送らず、私有stateとAWS readbackを確認します。
 
-```bash
-(
-set -e
-"$WORK_DIR/cli/bin/python" "$S09_DIR/diagnose.py" --account "$EXPECTED_ACCOUNT" \
-  --work-dir "$WORK_DIR" --s07-dir "$S07_DIR" l02
-"$WORK_DIR/cli/bin/python" "$S09_DIR/diagnose.py" --account "$EXPECTED_ACCOUNT" \
-  --work-dir "$WORK_DIR" --s07-dir "$S07_DIR" l03
-"$WORK_DIR/cli/bin/python" "$S09_DIR/diagnose.py" --account "$EXPECTED_ACCOUNT" \
-  --work-dir "$WORK_DIR" --s07-dir "$S07_DIR" l04
-"$WORK_DIR/cli/bin/python" "$S09_DIR/diagnose.py" --account "$EXPECTED_ACCOUNT" \
-  --work-dir "$WORK_DIR" --s07-dir "$S07_DIR" l05
-"$WORK_DIR/cli/bin/python" "$S09_DIR/diagnose.py" --account "$EXPECTED_ACCOUNT" \
-  --work-dir "$WORK_DIR" --s07-dir "$S07_DIR" l06
-)
-```
+- [第49講（L02）](l02/README.md)
+- [第50講（L03）](l03/README.md)
+- [第51講（L04）](l04/README.md)
+- [第52講（L05）](l05/README.md)
+- [第53講（L06）](l06/README.md)
 
 各行のJSON出力は、時刻、ケース名、HTTP状態、固定markerの有無、許可されたOAuthエラー分類、非機密なRequest IDだけを含みます。token、Secret、応答本文、アカウント番号、AWSリソースIDは出力しません。HTTP状態などの実測値は実行後の記録を正とし、教材の例から転記しないでください。
 
 ## 件数、費用、後片付け
 
-補足runnerが送るCognito M2M token要求は合計6件以下です。L02はSecretなしと正しいSecretの2件、L03は別Clientと元Clientの2件、L06は5分tokenと期限後のtokenの2件です。L02のScope比較は#600の実測を参照し、新しいScope要求は送信しません。Gatewayへの要求は固定ケースのみです。予定外の再試行は止め、実行件数と残存状態を再確認してください。
+補足runnerが送るCognito M2M token要求は合計6件以下です。L02はSecretなしと正しいSecretの2件、L03は別Clientと元Clientの2件、L06は5分tokenと期限後のtokenの2件です。L02のScope比較は[第33講の公開版に記録した実測](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/9df914c9723ef43a4b34d1c01f43cc5c2187f688/sections/s06/l05/README.md#L239-L250)を参照し、新しいScope要求は送信しません。Gatewayへの要求は固定ケースのみです。予定外の再試行は止め、実行件数と残存状態を再確認してください。
 
-#602開始時の概算は**0.10〜0.30米ドル**で、実請求は未確認です。Runtime、Gateway、Lambda、Cognito、Secrets Manager、CloudWatch Logsなどの利用量により変わります。実請求と見積りを区別して記録します。
+初回検証開始時の概算は**0.10〜0.30米ドル**で、実請求は未確認です。Runtime、Gateway、Lambda、Cognito、Secrets Manager、CloudWatch Logsなどの利用量により変わります。実請求と見積りを区別して記録します。
 
-ケース終了後、S07の固定版READMEにある通常の`cleanup`手順を、同じアカウントと`WORK_DIR`で実行します。補足で追加したApp Clientも同じ専用Poolの削除で消えます。削除完了とRuntime、DEFAULT、Gateway、target、OAuth provider、Lambda、S3、IAM role、Logs、Cognito domain、Pool、Managed Workload Identityの不在をreadbackで確認してから、一時ディレクトリを片付けます。状態ファイルやCloudShellを先に消さないでください。
+第53講のケースが終わったら、それ以上AWSへ要求を送らず、[S10 L04の片付け手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/973ce37a0974b85c04300de4d7733979e1a4ad27/sections/s10/l04/README.md)へ進みます。同じアカウント、CloudShell、`WORK_DIR`、`SOURCE_DIR`、`state.json`を使って専用環境を一度だけ片付けてください。S09からS10へ環境を引き継ぐとき、S07手順5のcleanupは重ねて実行しません。S10の片付けが完了し、専用リソースの不在を読み戻した後に作業ファイルを削除します。状態ファイルやCloudShellを先に消さないでください。
