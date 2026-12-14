@@ -14,7 +14,7 @@
 
 ## 講義順に実習する
 
-各リンクは配布する固定コミットの教材です。第9章の5講は一つのREADMEにまとまっています。
+各リンクは配布する固定コミットの教材です。第9章では、[共通手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/92ef6448550fc5600501fec42b03bcc198fc4718/sections/s09/README.md)で専用環境と教材を一度だけ準備します。準備ができたら下の表から第49講を開き、第53講まで一つずつ進めてください。
 
 | 順 | 講義 | 実習 | 固定版README |
 | ---: | --- | --- | --- |
@@ -22,11 +22,11 @@
 | 2 | S05 L05 | PKCEでローカルFAQ APIを呼ぶ | [S05 L05](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/7eccae46588072001758c427173a018bdd61ed3b/sections/s05/l05/README.md) |
 | 3 | S06 L05 | M2M tokenで更新状況を読む | [S06 L05](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/800829c6cfea6ebcad4931c028c7b0ce2649d56e/sections/s06/l05/README.md) |
 | 4 | S07 L03 | Runtime、Gateway、Lambdaの境界を確認する | [S07 L03](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/1e8ef2c00668e02b6b5f5f9bcf8bfc627b587642/sections/s07/l03/README.md) |
-| 5 | S09 L02 | Secret欠落とScope不一致を切り分ける | [S09 L02–L06](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md) |
-| 6 | S09 L03 | allowedClients不一致を切り分ける | [S09 L02–L06](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md) |
-| 7 | S09 L04 | Discovery URLとHTTPS schemeを確認する | [S09 L02–L06](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md) |
-| 8 | S09 L05 | Runtime IDとARNを区別する | [S09 L02–L06](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md) |
-| 9 | S09 L06 | トークン期限とIAM権限不足を区別する | [S09 L02–L06](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md) |
+| 5 | S09 L02 | Secret欠落とScope不一致を切り分ける | [第49講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/92ef6448550fc5600501fec42b03bcc198fc4718/sections/s09/l02/README.md) |
+| 6 | S09 L03 | allowedClients不一致を切り分ける | [第50講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/92ef6448550fc5600501fec42b03bcc198fc4718/sections/s09/l03/README.md) |
+| 7 | S09 L04 | Discovery URLとHTTPS schemeを確認する | [第51講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/92ef6448550fc5600501fec42b03bcc198fc4718/sections/s09/l04/README.md) |
+| 8 | S09 L05 | Runtime IDとARNを区別する | [第52講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/92ef6448550fc5600501fec42b03bcc198fc4718/sections/s09/l05/README.md) |
+| 9 | S09 L06 | トークン期限とIAM権限不足を区別する | [第53講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/92ef6448550fc5600501fec42b03bcc198fc4718/sections/s09/l06/README.md) |
 | 10 | S10 L04 | 検証環境を依存関係順に片付ける | [S10 L04](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/973ce37a0974b85c04300de4d7733979e1a4ad27/sections/s10/l04/README.md) |
 
 ## 準備・再開・片付けの補足
@@ -36,7 +36,7 @@
 - 第26講｜PCに演習ファイルを用意 [固定版ZIPの取得・展開](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/2b8c0645f6abf31839763e926adbac0f9f2c3449/sections/s05/l05/README.md#L146-L164)
 - 第26講｜演習用パスワードと初回サインイン [パスワード準備の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/c4fcf486f62abd2a52907e7ed7dc414e894a539d/sections/s05/l05/README.md#L135-L139)
 - 第33講｜CloudShellから固定版ファイルを取得・照合 [取得手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/26545fa14ef462455b55fc7d7aa4a3f71e022114/sections/s06/l05/README.md#L48-L87)
-- 第9章｜教材の取得・展開をやり直す [第7章の作業ディレクトリと状態ファイルを引き継いで再開](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/07321b928382eea1ff155f51b528361bc24c7c17/sections/s09/README.md#L28-L67)
+- 第9章｜教材の取得・展開をやり直す [第7章の作業ディレクトリと状態ファイルを引き継いで再開](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/92ef6448550fc5600501fec42b03bcc198fc4718/sections/s09/README.md#L28-L75)
 - 第59講｜AWS側の完了記録から片付けを再開 [片付けの確認手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/addec5b4ff3954631251c5bc653a24c130433a00/sections/s10/l04/README.md#L7-L12)
 
 ## 環境を分けて引き継ぐ
