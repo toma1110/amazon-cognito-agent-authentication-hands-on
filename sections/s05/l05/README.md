@@ -35,14 +35,14 @@ rm -- "$PROBE_REAL"
 [[ ! -e "$PROBE_REAL" ]] || { echo 'probeを削除できません。停止します。'; exit 1; }
 ```
 
-homeへの実書き込みが失敗した場合だけ代替を作ります。`mktemp -d`はmode 0700の一意なdirectoryを作成します。次を初回に実行し、作業中の同じBash sessionを保ってください。
+最初のホームへの書き込み確認が成功した場合は、代替ディレクトリを作らず、同じBashでアカウント確認へ進みます。失敗すると、そのBashは停止します。その場合に限り、新しいBashで次のコマンドを実行して代替の保存先を作ります。`mktemp -d`は権限`700`の一意なディレクトリを作成します。
 
 ```bash
 export UDEMY5_STATE_DIR="$(mktemp -d /tmp/udemy5-state-s05-l05-XXXXXX)"
 stat -c '%a %u %n' -- "$UDEMY5_STATE_DIR"
 ```
 
-事前確認ブロックを再実行してからAWS CLIを使います。一時状態保存先は現在のCloudShell環境にだけあります。cleanupとstate file削除まで環境を閉じないでください。再開時も同じpathを使い、pathやstateを確認できなければ新しいdirectoryやPoolを作らず停止します。
+新しいBashで保存先を設定したら、最初の「状態保存先を確認する」ブロックを上から同じBashでもう一度実行します。16 KiBの書き込みと読み戻しが成功した場合だけ、次のアカウント確認へ進みます。再度失敗した場合は停止します。表示された保存先のパスは、再開するときのために控えてください。これは秘密情報ではありません。パスは現在のCloudShell環境にだけ存在するため、後片付けと状態ファイルの削除が済むまでCloudShellを閉じないでください。再開時も同じパスを指定します。パスや状態ファイルを確認できない場合は、新しい一時ディレクトリやUser Poolを作らず停止します。
 
 まずCloudShellでアカウントとCLI版を確認します。アカウントが指定された学習アカウントでなければ先へ進みません。数値やARNを記録へ貼りません。
 
@@ -206,18 +206,26 @@ expected={'issuer':sys.argv[2], 'authorization_endpoint':sys.argv[3]+'/oauth2/au
 if any(d.get(k) != v for k,v in expected.items()): raise SystemExit('Discovery metadataが期待値と一致しません。停止してください。')
 print('Discovery issuer、HTTPS authorization/token endpoint、JWKS URIを完全一致で確認しました。')
 PY
+if [[ -z "$CLIENT_ID" || "$USER_CREATED" != 1 ]]; then echo 'Client IDまたは架空利用者の作成を確認できません。状態ファイルを残して停止してください。'; exit 1; fi
+printf 'PCで使うissuer: %s\nPCで使うdomain hostname: %s\nPCで使う公開App Client ID: %s\nChromeで使う架空ユーザー名: %s\n' "$ISSUER" "$DOMAIN" "$CLIENT_ID" "$USER_NAME"
 ```
 
-issuer、domain hostname、公開App Client IDだけをローカル端末へ入力します。アプリは`127.0.0.1`だけにbindし、callbackは`http://localhost:8765/callback`です。ポートを転送したりLANへ公開したりしません。
+Discovery確認が成功し、状態ファイルに記録されたClient IDが空でなく、架空利用者の作成済みフラグが立っている場合だけ、表示される値を次の引数に対応させてPCの起動例へ入力します。
+
+- `--issuer`には、CloudShellに表示された発行元URLを指定します。`https://`から始まる完全なURLで、末尾に`/`は付けません。
+- `--domain`には、CloudShellに表示されたドメインのホスト名だけを指定します。`https://`や後続のパスは含めません。
+- `--client-id`には、CloudShellに表示された公開Client IDを指定します。
+
+Chromeでログインするときに使う架空ユーザー名も、同じ出力に表示します。この名前はPCの起動コマンドには入力しません。起動例の二重引用符は残し、山括弧`<...>`で囲まれた説明を、対応するCloudShellの値に置き換えます。アプリは`127.0.0.1`だけで接続を受け付けます。戻り先は`http://localhost:8765/callback`です。ポート転送やLANへの公開はしません。
 
 ```powershell
-.\.venv\Scripts\python.exe app.py --issuer "<issuer from CloudShell>" --domain "<domain hostname from CloudShell>" --client-id "<public client ID>"
+.\.venv\Scripts\python.exe app.py --issuer "<CloudShellで確認したissuer>" --domain "<CloudShellで確認したdomain hostname>" --client-id "<CloudShellで確認した公開App Client ID>"
 ```
 
 macOS/Linuxでは次を実行します。
 
 ```bash
-./.venv/bin/python app.py --issuer "<CloudShellで確認したissuer>" --domain "<CloudShellで確認したdomain hostname>" --client-id "<公開App Client ID>"
+./.venv/bin/python app.py --issuer "<CloudShellで確認したissuer>" --domain "<CloudShellで確認したdomain hostname>" --client-id "<CloudShellで確認した公開App Client ID>"
 ```
 
 ローカルアプリを起動したPC（Windows/macOS/Linux）でChromeを開き、`http://localhost:8765/`へアクセスします。**FAQ検索Scopeでサインイン**を選び、CognitoのHTTPSログイン画面で架空ユーザー名と演習用パスワードを入力します。callback後、**VPN**などの検索対象を選び、**アクセストークンでFAQ検索**を押します。期待結果はHTTP 200と、選んだ話題の架空FAQ 1件です。
@@ -312,7 +320,24 @@ if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then rmdir -- "$STATE_DIR_REAL"; fi
 
 ### 中断後の再開
 
-CloudShell sessionが切れた場合、新しいresourceを作る前に状態fileを照合します。前回と同じ`UDEMY5_STATE_DIR`（未設定なら`$HOME`）を選びます。再開時は書き込みprobeを行わず、以下の読み取り専用directory確認とAWS照合を行います。一時directoryが見つからない場合は作り直さず停止します。既存fileが1つだけのとき、所有者・通常file・mode `600`・symlinkでないこと・file名・キー集合・東京Region・RunTag・Pool名・prefix・username・ID形式を読み取り専用で検証します。検証済みの固定keyだけをBash変数へ入れ、`source`は使いません。ファイルにsecretやpasswordは保存しません。複数file、値の不一致、照会エラーがあれば停止します。
+CloudShellのセッションが切れた場合、新しいAWSリソースを作る前に状態ファイルを照合します。新しいBashでは、まず次の2行でエラー停止設定を戻します。
+
+```bash
+set -euo pipefail
+set +x
+```
+
+一時状態保存先を使っていた場合だけ、控えたパスを環境変数に設定します。次をまとめて貼り付け、入力を促されたら、`/tmp/udemy5-state-s05-l05-`から始まる表示済みのパス全体を入力します。
+
+```bash
+{
+  read -r -p '前回控えた一時保存先パスを入力してください: ' UDEMY5_STATE_DIR
+  [[ -n "$UDEMY5_STATE_DIR" ]] || { echo '一時保存先パスがありません。停止してください。'; exit 1; }
+  export UDEMY5_STATE_DIR
+}
+```
+
+CloudShellのホームディレクトリに保存した場合は、`UDEMY5_STATE_DIR`を設定しません。続く確認は読み取り専用で、再開時に書き込み確認はしません。一時ディレクトリが見つからない場合は作り直さず停止します。既存ファイルが1つだけの場合、所有者、通常ファイルであること、権限が`600`であること、シンボリックリンクでないこと、ファイル名、記録されたキー、東京リージョン、RunTag、User Pool名、prefix、ユーザー名、IDの形式を確認します。検証した値だけをBash変数へ戻し、ファイルをシェルコマンドとして読み込みません。状態ファイルに秘密情報や演習用パスワードは保存しません。ファイルが複数ある場合や、値またはAWSへの照会結果が一致しない場合は停止します。
 
 ```bash
 if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then STATE_DIR="$UDEMY5_STATE_DIR"; else STATE_DIR="$HOME"; fi
@@ -378,7 +403,21 @@ if [[ -n "$DOMAIN_OWNER" && "$DOMAIN_OWNER" != "$POOL_ID" ]]; then echo 'prefix 
 aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --query 'DomainDescription.{UserPoolId:UserPoolId,Status:Status}' --output table
 ```
 
-照合が成功したらローカル起動を続けるか、停止・cleanup手順へ進みます。ログインpasswordは再開fileに含まれないため、忘れた場合は専用userのpasswordを秘密入力して再設定します。既存resourceの照合前に新規作成しません。
+状態ファイルから復元したClient IDと、架空利用者の作成済みフラグを確認します。どちらかを確認できない場合は状態ファイルを残して停止し、学習環境の管理者に既存のUser Pool、Client、利用者の状態を確認してください。
+
+```bash
+if [[ -z "$CLIENT_ID" || "$USER_CREATED" != 1 ]]; then
+  echo 'Client IDまたは架空利用者の作成状況を確認できません。状態ファイルを残して停止してください。'
+  exit 1
+fi
+```
+
+Client IDが空の場合は推測で補わず、Clientや利用者を作り直したり削除したりしないでください。状態ファイルを残したまま、学習環境の管理者に既存の設定を確認します。Poolとdomainの確認が成功した後は、目的に応じて進めます。
+
+- 後片付けだけをする場合は「3. 停止と後片付け」へ進みます。
+- PCで実習を続ける場合は、上の「CloudShellでUser Poolのissuer設定とprefix domainを確認」ブロックへ戻り、Discovery情報を再確認します。架空利用者の作成済みフラグだけでは、演習用パスワードが`Permanent=True`で確定したことを確認できません。中断前にパスワード確定まで成功したか分からない場合は、PCアプリの起動やログインへ進まず、パスワードの値を共有せず、状態ファイルを残して学習環境の管理者に確認してください。確定済みと分かっている場合に限り、Discovery確認後に表示されるPC用3項目とChrome用ユーザー名を使って再開します。
+
+Discovery確認やPool・domainの確認に失敗した場合も停止し、新しい保存先やUser Poolを作りません。
 
 ## 参照先
 
