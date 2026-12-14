@@ -6,18 +6,25 @@
 
 ## 1. 作業を止め、記録を確認する
 
-対象はあなた自身が作成した同じ専用環境に限り、完了記録は同じ実行の固定版出力 `DEDICATED_AWS_CLEANUP_FINISHED=true` と終了コード `0` の両方です。
+第9章で使った環境の片付けを初めて行う方は、下の「実行前の確認」に進みます。すでに `cleanup` を実行した方は、そのときの記録を確認してください。
 
-- **完了記録がそろっている場合** 秘密情報を含まない記録を保存します。第1節の残りと第2・3節のAWS向け手順は実行しません。同じCloudShellで元の `WORK_DIR` が残ると確認できた場合は[4. 作業フォルダーを片付ける](#4-作業フォルダーを片付ける)へ進みます。すでに削除済みと確認できた場合はその結果を記録して終了します。元のフォルダーを特定できない場合は削除せず、記録を保持して作業を止め、担当者へ相談してください。
-- **完了記録がそろわない場合** 同じ専用 `WORK_DIR` と状態ファイルが残り、その同一性と所有を確認できる場合に限り、以下の既存確認を続けます。確認できない場合は記録と状態を保持して作業を止め、担当者へ相談してください。AWS環境を作り直しません。
+- **AWS側の片付けが完了している**　同じ実行で終了コードが `0`、出力に `DEDICATED_AWS_CLEANUP_FINISHED=true` があり、停止表示がない場合です。AWS側の操作は繰り返しません。元の作業フォルダーが残っていれば[手順4](#4-作業フォルダーを片付ける)へ進み、削除済みならその結果を記録して終了します。
+- **途中で停止した**　元の端末で状態ファイルを残し、停止理由と対象の現在の状態を確認します。原因を解消し、同じ専用環境であることを確認できた場合に限り、下の「実行前の確認」から再開します。
+- **完了したか分からない、または元の作業場所を特定できない**　記録を残し、担当者に確認してください。推測での再実行、フォルダーの削除、環境の作り直しは行いません。
+
+### 実行前の確認
 
 1. 新しいテスト要求やトークン要求を送りません。実行中のクライアントやプロセスを止め、CloudShellの既存端末を使います。
 2. AWSコンソールで選んだ学習アカウントとリージョンが、実習時と同じであることを確認します。
-3. 第7章のREADMEで作った同じCloudShellセッションの変数 WORK_DIR、SOURCE_DIR、EXPECTED_ACCOUNT を使います。S07では、SOURCE_DIRに固定コミット 947cbc7ffed6cdd91a3a519fc7db5b33443b12b5 の sections/s07/l03 を展開し、WORK_DIRに専用の state.json と outcomes.json を保存しています。
+3. 第7章の準備で設定した `WORK_DIR`、`SOURCE_DIR`、`EXPECTED_ACCOUNT` を同じ端末で使います。第9章では第7章の `test` を実行しないので、`outcomes.json` は不要です。作成時の `state.json` は必要です。
 
 ```bash
-if [[ -n "$WORK_DIR" && -n "$SOURCE_DIR" && "$EXPECTED_ACCOUNT" =~ ^[0-9]{12}$ && -x "$WORK_DIR/cli/bin/python" && -f "$SOURCE_DIR/integrated_runner.py" && -f "$WORK_DIR/state.json" ]]; then
-  printf 'S07作業状態を確認しました。\n'
+unset CHECKED_WORK_DIR
+if [[ "${WORK_DIR:-}" =~ ^/tmp/u5-cog-s07-l03-i601-[a-zA-Z0-9]{6}$ &&
+      "${SOURCE_DIR:-}" == "$WORK_DIR/source/sections/s07/l03" &&
+      "${EXPECTED_ACCOUNT:-}" =~ ^[0-9]{12}$ && -x "$WORK_DIR/cli/bin/python" && -f "$SOURCE_DIR/integrated_runner.py" && -f "$WORK_DIR/state.json" ]]; then
+  CHECKED_WORK_DIR="$WORK_DIR"
+  printf '作業場所と必要なファイルを確認しました。\n'
 else
   printf '必要な変数・固定ソース・実行環境・専用stateがありません。ここで停止してください。\n' >&2
 fi
@@ -29,19 +36,33 @@ fi
 
 第7章の固定版は、保存された専用状態のアカウント、リージョン、所有タグ、名前、ARNを照合してから削除します。照合できない対象や読み取りエラーがあれば停止し、状態ファイルを保持します。AWSのアクセス拒否や通信エラーは「存在しない」結果ではありません。
 
-作業を止めたまま、同じ端末で次を実行します。
+手順1で「作業場所と必要なファイルを確認しました」と表示されたら、同じ端末で次を一度だけ実行します。
 
 ```bash
-if cleanup_output=$("$WORK_DIR/cli/bin/python" "$SOURCE_DIR/integrated_runner.py" --account "$EXPECTED_ACCOUNT" --work-dir "$WORK_DIR" cleanup 2>&1); then
-  cleanup_status=0
+unset CLEANED_WORK_DIR
+if [[ -n "${CHECKED_WORK_DIR:-}" && "${WORK_DIR:-}" == "$CHECKED_WORK_DIR" &&
+      "${SOURCE_DIR:-}" == "$WORK_DIR/source/sections/s07/l03" &&
+      "${EXPECTED_ACCOUNT:-}" =~ ^[0-9]{12}$ && -f "$WORK_DIR/state.json" ]]; then
+  unset CHECKED_WORK_DIR
+  if cleanup_output=$("$WORK_DIR/cli/bin/python" "$SOURCE_DIR/integrated_runner.py" --account "$EXPECTED_ACCOUNT" --work-dir "$WORK_DIR" cleanup 2>&1); then
+    cleanup_status=0
+  else
+    cleanup_status=$?
+  fi
+  printf '%s\n' "$cleanup_output"
+  printf '終了コード=%s\n' "$cleanup_status"
+  if [[ $cleanup_status -eq 0 ]] &&
+     grep -Fxq -- 'DEDICATED_AWS_CLEANUP_FINISHED=true' <<< "$cleanup_output" &&
+     ! grep -Eq '^(RUNTIME_CLEANUP_STOPPED|CONNECTED_RESOURCE_CLEANUP_STOPPED|INTEGRATED_EXERCISE_STOPPED)=' <<< "$cleanup_output"; then
+    CLEANED_WORK_DIR="$WORK_DIR"
+    printf 'cleanup完了を確認しました。\n'
+  else
+    printf 'cleanup未完了です。WORK_DIRとstate.jsonを保ち、ここで停止してください。\n' >&2
+  fi
+  unset cleanup_output
 else
-  cleanup_status=$?
-fi
-printf '%s\n' "$cleanup_output"
-if [[ $cleanup_status -eq 0 ]] && grep -Fxq -- 'DEDICATED_AWS_CLEANUP_FINISHED=true' <<< "$cleanup_output"; then
-  printf 'cleanup終了コード0、完了マーカーあり。\n'
-else
-  printf 'cleanup未完了です。WORK_DIRとstate.jsonを保ち、ここで停止してください。\n' >&2
+  unset CHECKED_WORK_DIR
+  printf '手順1で確認した作業場所と一致しません。AWS側の片付けは実行していません。\n' >&2
 fi
 ```
 
@@ -51,7 +72,7 @@ fi
 
 ## 3. 完了結果を読み、記録する
 
-次の両方が成立したときだけ、この実行を完了として記録します。
+停止表示がなく、同じ実行で次の両方を確認できたときだけ完了と記録します。
 
 - 終了コードが 0
 - 出力に DEDICATED_AWS_CLEANUP_FINISHED=true がある
@@ -70,13 +91,18 @@ fi
 
 ## 4. 作業フォルダーを片付ける
 
-削除完了を確認し、必要な秘匿情報を含まない記録を保存してから、第7章READMEに載っている専用フォルダー確認コマンドを実行します。その確認は今回の /tmp/u5-cog-s07-l03-i601-… フォルダーだけを対象にします。フォルダーの所有者、場所、名前、権限がコマンドの条件と一致しない場合は削除せず停止します。作業フォルダーが削除できたことを確認してから、使用したCloudShell端末を閉じます。
+AWS側の完了と対象の確認が済むまでは、作業フォルダーを残します。確認後、秘密情報を含まない結果を記録してください。
+
+- **この手順書の手順2を使った方**　成功時に `CLEANED_WORK_DIR` に今回の `WORK_DIR` が記録されます。値が空だったり、別の場所を指していたりする場合は、書き換えずに停止してください。
+- **以前の第59講の手順でAWS側だけ片付けた方**　同じ端末で、当時の `WORK_DIR` と `SOURCE_DIR` が変わっておらず、そのフォルダーで行った同じ実行の終了コード0・完了行・停止表示なしを確認できる場合に限り、未設定の `CLEANED_WORK_DIR` に元の場所を記録します。この場合だけ `CLEANED_WORK_DIR="$WORK_DIR"` を実行します。どれか一つでも不明なら、状態を保って担当者に確認してください。
+
+次に、[第38講のフォルダーを片付けるコマンド（140〜159行）](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/1e8ef2c00668e02b6b5f5f9bcf8bfc627b587642/sections/s07/l03/README.md#L140-L159)を開き、**`cd /tmp` から最後の `PY` まで**だけを実行します。その上にあるAWSの `cleanup` は実行しません。コマンドは専用フォルダーの場所、名前、所有者、権限、ソースの場所、状態ファイルを確認します。拒否されたら条件を緩めずに停止し、フォルダーを保ってください。今回のフォルダーが削除されたことを確認してから端末を閉じます。
 
 state.json、トークン、Secret、アカウント番号、リソースID、ARN、未加工ログは教材や共有記録に貼り付けません。AWSリソースの不在確認と、AWS Billing and Cost Managementでの請求確認は別です。請求額を調べていない場合は「未確認」と記録してください。過去のS09実行でも実請求額は確認していません。利用料金やログ保存料金は実行量・アカウント条件によって変わります。 [Amazon Cognito料金](https://aws.amazon.com/cognito/pricing/) · [Amazon Bedrock AgentCore料金](https://aws.amazon.com/bedrock/agentcore/pricing/)
 
 ## 参照する固定教材と証跡
 
-- [第7章第3講 固定版 README（コミット 947cbc7）](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/947cbc7ffed6cdd91a3a519fc7db5b33443b12b5/sections/s07/l03/README.md)
-- [第9章 固定版 README（コミット 693ea97）](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/693ea97e3cda89501b6a2fdcd869ddd75bd8b876/sections/s09/README.md)
+- [第7章第3講の操作手順（コミット 1e8ef2c）](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/1e8ef2c00668e02b6b5f5f9bcf8bfc627b587642/sections/s07/l03/README.md)。実行コードは `947cbc7ffed6cdd91a3a519fc7db5b33443b12b5` です。
+- [第9章 README](../../s09/README.md)
 
 第9章の記録では、専用環境のcleanup後に別のAWS API読み戻しを行い、専用RuntimeとDEFAULT、Gatewayとtarget、資格情報プロバイダー、Lambda、IAMロール、S3、Cognito Poolとドメイン、App Client、管理ワークロードIDを確認しました。Runtime・Lambdaロググループは各0件で、一時作業領域も削除済みでした。これは2026年12月8日の特定の専用環境での結果です。第9章の同じ実行ではGateway要求9回、Cognito M2Mトークン要求7回でした。これらは履歴上の実測数であり、次の実行の上限や料金ではありません。AWSの実請求額は未確認です。

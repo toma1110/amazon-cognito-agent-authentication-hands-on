@@ -27,4 +27,4 @@ runnerは、まず正しい専用M2M tokenでGatewayの成功を確認します�
 
 API入力の`{}`は送信しないため、Cognito・Gateway・Lambdaがその入力を拒否した証拠ではありません。確認できるのはこのrunnerのローカルguardと、正しい入力でのGateway成功です。
 
-L06が終わったら追加要求を送らず、[S10 L04の片付け手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/973ce37a0974b85c04300de4d7733979e1a4ad27/sections/s10/l04/README.md)に進みます。同じ環境でS07手順5の`cleanup`は実行しません。
+L06が終わったら追加要求を送らず、[第59講の片付け手順](../../s10/l04/README.md)に進みます。同じ環境でS07手順5の`cleanup`は実行しません。

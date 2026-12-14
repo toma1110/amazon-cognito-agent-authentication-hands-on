@@ -189,4 +189,4 @@ PY
 
 初回検証開始時の概算は**0.10〜0.30米ドル**で、実請求は未確認です。Runtime、Gateway、Lambda、Cognito、Secrets Manager、CloudWatch Logsなどの利用量により変わります。実請求と見積りを区別して記録します。
 
-第53講のケースが終わったら、それ以上AWSへ要求を送らず、[S10 L04の片付け手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/973ce37a0974b85c04300de4d7733979e1a4ad27/sections/s10/l04/README.md)へ進みます。同じアカウント、CloudShell、`WORK_DIR`、`SOURCE_DIR`、`state.json`を使って専用環境を一度だけ片付けてください。S09からS10へ環境を引き継ぐとき、S07手順5のcleanupは重ねて実行しません。S10の片付けが完了し、専用リソースの不在を読み戻した後に作業ファイルを削除します。状態ファイルやCloudShellを先に消さないでください。
+第53講のケースが終わったら、それ以上AWSへ要求を送らず、[第59講の片付け手順](../s10/l04/README.md)へ進みます。同じアカウント、CloudShell、`WORK_DIR`、`SOURCE_DIR`、`state.json`を使って専用環境を一度だけ片付けてください。S09からS10へ環境を引き継ぐとき、S07手順5のcleanupは重ねて実行しません。S10の片付けが完了し、専用リソースの不在を読み戻した後に作業ファイルを削除します。状態ファイルやCloudShellを先に消さないでください。
