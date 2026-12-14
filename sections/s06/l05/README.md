@@ -40,35 +40,12 @@ export UDEMY5_STATE_DIR="$(mktemp -d /tmp/udemy5-state-s06-l05-XXXXXX)"
 stat -c '%a %u %n' -- "$UDEMY5_STATE_DIR"
 ```
 
-その後、上の事前確認を実行し、成功してからAWS CLI確認を始めます。同じBash sessionをcleanupとstate file削除まで保ちます。一時保存先は現在のCloudShell環境にのみあります。再開できないpathやstateを新しく作り直してはいけません。
+表示された `/tmp/udemy5-state-s06-l05-` から始まるパスを、再開用に最後まで控えます。同じBashで上の事前確認をもう一度実行し、成功してからAWS CLIの確認へ進みます。一時保存先は現在のCloudShell環境にだけあります。片付けが終わるまでCloudShellを閉じないでください。
 
 1. AWS IAM Identity Centerの既存セッションで指定された学習アカウントへログインし、ログイン済みコンソールから東京リージョンのCloudShell Bashを開きます。アクセスキー、`aws configure`、`aws sso login` は使いません。
 2. account/roleの確認は画面上で行い、番号やARNをREADME、履歴、チャットへ貼りません。コマンドを実行する場合も、値を記録せず、指定アカウントと一致するかだけ確認します。
 3. この手順はAWS CLI v2.42.0で確認しています。下の確認でCLIが `--issuer-configuration` を扱えることを確かめます。項目が見つからない場合はリソースを作成せず、AWS公式更新手順に従ってCLIを更新してからCloudShellを開き直します。User Poolの `IssuerConfiguration.Type` とDiscoveryのissuer/JWKSを照会できる権限も必要です。権限不足なら追加権限を自分で広げず、権限セット管理者へ確認します。
-4. 下のブロックで、CloudShellの `/tmp` に専用のディレクトリを作り、固定版の3ファイルを取得します。取得後の確認と演習コマンドは、そのディレクトリで実行します。CloudShellのホームは容量が限られるため、venvと実行時の一時ファイルは引き続き `/tmp` に置きます。
-
-#### 固定版の演習ファイルを取得する
-
-次のブロックは、元の配布コミットから3ファイルだけをHTTPSで取得します。取得に失敗したときは演習へ進まず、このブロックだけをもう一度実行してください。失敗してもCloudShellのセッションは終了しません。
-
-```bash
-get_udemy5_s06_materials() {
-  local materials_dir base_url
-  materials_dir="$(mktemp -d /tmp/udemy5-s06-materials-XXXXXX)" || { echo '一時ディレクトリを作成できません。'; return 1; }
-  chmod 700 "$materials_dir" || { echo '一時ディレクトリを保護できません。'; return 1; }
-  base_url='https://raw.githubusercontent.com/toma1110/amazon-cognito-agent-authentication-hands-on/9df914c9723ef43a4b34d1c01f43cc5c2187f688/sections/s06/l05'
-  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/README.md" --output "$materials_dir/README.md" || { echo 'README.mdを取得できません。'; return 1; }
-  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/exercise.py" --output "$materials_dir/exercise.py" || { echo 'exercise.pyを取得できません。'; return 1; }
-  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/requirements.txt" --output "$materials_dir/requirements.txt" || { echo 'requirements.txtを取得できません。'; return 1; }
-  cd -- "$materials_dir" || { echo '取得先へ移動できません。'; return 1; }
-}
-if get_udemy5_s06_materials; then
-  printf '固定版の3ファイルを取得しました: %s\n' "$PWD"
-else
-  echo '演習を開始せず、この取得ブロックだけを再実行してください。CloudShellのセッションはそのまま使えます。'
-fi
-unset -f get_udemy5_s06_materials
-```
+4. 第33講の「補足（実習前）」で取得した3ファイルがあるディレクトリで、以下のコマンドを実行します。すでに取得した方は再ダウンロード不要です。
 
 まずCloudShellでCLIの確認をします。
 
@@ -276,7 +253,23 @@ token_or_secret_printed=false
 
 ## 4. 中断・削除
 
-状態fileはshell scriptとして `source` しません。再開時は前回と同じ`UDEMY5_STATE_DIR`（未設定なら`$HOME`）を指定し、読み取り専用でpath・owner・modeを照合します。再開ではwrite probeを実行しません。一時directoryが見つからない場合は作り直さず停止します。候補を1つに絞り、次のparserのように許可したkeyと単純な文字列値だけを読みます。0件または複数件、重複・不足key、shell構文、想定外文字があれば停止します。parserは値を表示しません。
+この節では、演習を終えたときや中断したときに、作成したリソースと一時ファイルを片付けます。中断後も、まずこの節の最初から片付けを進めます。演習をやり直す場合は、片付けが完了してから準備に戻ってください。前回と同じ東京リージョンのCloudShellを使います。保存先や作業ディレクトリが見つからない場合は作り直さず、削除もせずに止めます。
+
+- 同じBashを使っている方は、保存先を変更せず「状態ファイルの照合」へ進みます。
+- 別のBashで片付けを再開し、ホームに保存した方は、`unset UDEMY5_STATE_DIR` を実行して「状態ファイルの照合」へ進みます。
+- **別のBashで片付けを再開し、一時保存先を選んでいた方だけ**、次をまとめて貼り付けます。入力を求められたら、準備で控えた `/tmp/udemy5-state-s06-l05-` から始まるパスを最後まで入力してください。パスが分からない場合は先へ進みません。
+
+```bash
+{
+  read -r -p '前回の一時保存先のパスを入力してください: ' UDEMY5_STATE_DIR || exit 1
+  [[ "$UDEMY5_STATE_DIR" =~ ^/tmp/udemy5-state-s06-l05-[[:alnum:]]{6}$ ]] || { echo '一時保存先を確認できません。停止します。'; exit 1; }
+  export UDEMY5_STATE_DIR
+}
+```
+
+### 状態ファイルの照合
+
+下のブロックは状態ファイルを読み取り専用で開きます。`source` や書き込みテストは使いません。状態ファイルが1件で、ファイル名と作業ディレクトリ名に同じ実行タグが入っていること、所有者と権限が正しいことを確認します。エラーが出たら、状態ファイルを残し、次のブロックへ進まずに保存先と実行回を確認してください。
 
 ```bash
 set -euo pipefail
@@ -321,8 +314,17 @@ if state['POOL_ID'] and not re.fullmatch(r'ap-northeast-1_[A-Za-z0-9]+', state['
     raise SystemExit('Unexpected Pool ID format')
 if state['CLIENT_ID'] and not re.fullmatch(r'[A-Za-z0-9-]+', state['CLIENT_ID']):
     raise SystemExit('Unexpected App Client ID format')
-if state['WORK_DIR'].split('/')[:2] != ['', 'tmp'] or not state['WORK_DIR'].startswith('/tmp/udemy5-s06-l05-'):
-    raise SystemExit('Unexpected temporary directory')
+run_name = 'udemy5-s06-l05-' + state['TAG']
+if path.name != run_name + '.env':
+    raise SystemExit('状態ファイル名と実行タグが一致しません。')
+work = Path(state['WORK_DIR'])
+if not re.fullmatch('/tmp/' + re.escape(run_name) + r'\.[A-Za-z0-9]{6}', state['WORK_DIR']):
+    raise SystemExit('作業ディレクトリ名と実行タグが一致しません。')
+if not work.is_dir() or work.is_symlink() or work.resolve(strict=True) != work:
+    raise SystemExit('今回の作業ディレクトリを確認できません。')
+work_stat = work.stat()
+if work_stat.st_uid != os.geteuid() or stat.S_IMODE(work_stat.st_mode) != 0o700:
+    raise SystemExit('作業ディレクトリの所有者または権限が一致しません。')
 if state['DOMAIN_PREFIX'] != 'u5s06-' + state['TAG']:
     raise SystemExit('Unexpected domain prefix')
 if state['DOMAIN_HOST'] != state['DOMAIN_PREFIX'] + '.auth.ap-northeast-1.amazoncognito.com':
@@ -469,23 +471,38 @@ fi
 echo 'DOMAIN_STATUS=UNREGISTERED DOMAIN_OWNER_NONE=true DEDICATED_POOL_ABSENT=true'
 ```
 
-一時作業の終了後は検証serverを停止し、`WORK_DIR` 内のvenvと一時ファイルを消し、状態fileは残存確認完了後に削除します。`rm -rf` 前に `WORK_DIR` と`STATE_FILE`の解決済み絶対path、所有者、mode、`STATE_DIR`との対応を照合します。後片付けを確認するまでCloudShell sessionを終了しません。
+上のブロックでドメインの登録がなく、専用プールも残っていないことを確認し、検証プログラムの終了を確かめてから実行します。今回の作業ディレクトリ（仮想環境を含む）と状態ファイルだけを削除します。一時保存先を選んだ場合は、最後に空になった保存先も取り除きます。
 
-AWS側の2つの不在確認が終わり、検証プログラムが終了している場合だけ、次のコマンドでこのrun専用の一時directoryとstate fileを削除します。path照合に失敗した場合は削除せず停止してください。
+削除の直前に、実行タグ、絶対パス、所有者、権限を再確認します。照合できない場合は削除せずに止めます。状態ファイルの中身を手で書き換えたり、確認を省いて削除したりしないでください。
 
 ```bash
+set -euo pipefail
 STATE_DIR_REAL="$(realpath -e -- "$STATE_DIR")"
 WORK_DIR_REAL="$(realpath -e -- "$WORK_DIR")"
 STATE_FILE_REAL="$(realpath -e -- "$STATE_FILE")"
-case "$WORK_DIR_REAL" in
-  /tmp/udemy5-s06-l05-*) ;;
-  *) echo 'Unexpected work directory; stop without deleting.'; exit 1 ;;
-esac
-if [[ "$(dirname -- "$STATE_FILE_REAL")" != "$STATE_DIR_REAL" || "$STATE_FILE_REAL" != "$STATE_DIR_REAL/udemy5-s06-l05-${TAG}.env" || -L "$STATE_FILE" || "$(stat -c %u -- "$STATE_FILE_REAL")" != "$(id -u)" || "$(stat -c %a -- "$STATE_FILE_REAL")" != 600 ]]; then
+if [[ "$STATE_DIR_REAL" != "$STATE_DIR" || "$STATE_DIR" != "${UDEMY5_STATE_DIR:-$HOME}" || -L "$STATE_DIR" ||
+      "$(stat -c %u -- "$STATE_DIR_REAL")" != "$(id -u)" ]]; then
+  echo '状態ファイルの保存先を確認できません。削除せずに停止します。'
+  exit 1
+fi
+if [[ ! "$TAG" =~ ^[0-9]{14}-[0-9]+$ || ! "$WORK_DIR" =~ ^"/tmp/udemy5-s06-l05-${TAG}."[a-zA-Z0-9]{6}$ ||
+      "$WORK_DIR_REAL" != "$WORK_DIR" || ! -d "$WORK_DIR" || -L "$WORK_DIR" ||
+      "$(stat -c %u -- "$WORK_DIR_REAL")" != "$(id -u)" || "$(stat -c %a -- "$WORK_DIR_REAL")" != 700 ]]; then
+  echo '今回の作業ディレクトリを確認できません。削除せずに停止します。'
+  exit 1
+fi
+if [[ ! -f "$STATE_FILE" || "$STATE_FILE_REAL" != "$STATE_FILE" || "$(dirname -- "$STATE_FILE_REAL")" != "$STATE_DIR_REAL" || "$STATE_FILE_REAL" != "$STATE_DIR_REAL/udemy5-s06-l05-${TAG}.env" || -L "$STATE_FILE" || "$(stat -c %u -- "$STATE_FILE_REAL")" != "$(id -u)" || "$(stat -c %a -- "$STATE_FILE_REAL")" != 600 ]]; then
   echo 'Unexpected state file path; stop without deleting.'
   exit 1
 fi
-if [[ -n "${UDEMY5_STATE_DIR:-}" && ( "$STATE_DIR_REAL" != /tmp/udemy5-state-s06-l05-* || "$(stat -c %u -- "$STATE_DIR_REAL")" != "$(id -u)" || "$(stat -c %a -- "$STATE_DIR_REAL")" != 700 ) ]]; then echo 'Unexpected state directory; stop without deleting.'; exit 1; fi
+if [[ -n "${UDEMY5_STATE_DIR:-}" && ( ! "$STATE_DIR_REAL" =~ ^/tmp/udemy5-state-s06-l05-[[:alnum:]]{6}$ || "$(stat -c %a -- "$STATE_DIR_REAL")" != 700 ) ]]; then
+  echo '一時保存先が一致しません。削除せずに停止します。'
+  exit 1
+fi
+if ! grep -Fxq -- "TAG='$TAG'" "$STATE_FILE_REAL" || ! grep -Fxq -- "WORK_DIR='$WORK_DIR_REAL'" "$STATE_FILE_REAL"; then
+  echo '状態ファイルと削除対象が一致しません。削除せずに停止します。'
+  exit 1
+fi
 printf 'Cleanup targets verified: %s and %s\n' "$WORK_DIR_REAL" "$STATE_FILE_REAL"
 rm -rf -- "$WORK_DIR_REAL"
 rm -- "$STATE_FILE_REAL"
