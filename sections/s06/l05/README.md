@@ -45,30 +45,7 @@ stat -c '%a %u %n' -- "$UDEMY5_STATE_DIR"
 1. AWS IAM Identity Centerの既存セッションで指定された学習アカウントへログインし、ログイン済みコンソールから東京リージョンのCloudShell Bashを開きます。アクセスキー、`aws configure`、`aws sso login` は使いません。
 2. account/roleの確認は画面上で行い、番号やARNをREADME、履歴、チャットへ貼りません。コマンドを実行する場合も、値を記録せず、指定アカウントと一致するかだけ確認します。
 3. この手順はAWS CLI v2.42.0で確認しています。下の確認でCLIが `--issuer-configuration` を扱えることを確かめます。項目が見つからない場合はリソースを作成せず、AWS公式更新手順に従ってCLIを更新してからCloudShellを開き直します。User Poolの `IssuerConfiguration.Type` とDiscoveryのissuer/JWKSを照会できる権限も必要です。権限不足なら追加権限を自分で広げず、権限セット管理者へ確認します。
-4. 下のブロックで、CloudShellの `/tmp` に専用のディレクトリを作り、固定版の3ファイルを取得します。取得後の確認と演習コマンドは、そのディレクトリで実行します。CloudShellのホームは容量が限られるため、venvと実行時の一時ファイルは引き続き `/tmp` に置きます。
-
-#### 固定版の演習ファイルを取得する
-
-次のブロックは、片付け手順を更新した固定版から、手順書、プログラム、ライブラリ一覧を取得します。すでにこの版の3ファイルを取得した方は、取得先でCLIの確認へ進んでください。取得に失敗したときは演習へ進まず、このブロックだけをもう一度実行してください。失敗してもCloudShellのセッションは終了しません。
-
-```bash
-get_udemy5_s06_materials() {
-  local materials_dir base_url
-  materials_dir="$(mktemp -d /tmp/udemy5-s06-materials-XXXXXX)" || { echo '一時ディレクトリを作成できません。'; return 1; }
-  chmod 700 "$materials_dir" || { echo '一時ディレクトリを保護できません。'; return 1; }
-  base_url='https://raw.githubusercontent.com/toma1110/amazon-cognito-agent-authentication-hands-on/d91525624f39e254d5fd7f423e20d9978369dc23/sections/s06/l05'
-  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/README.md" --output "$materials_dir/README.md" || { echo 'README.mdを取得できません。'; return 1; }
-  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/exercise.py" --output "$materials_dir/exercise.py" || { echo 'exercise.pyを取得できません。'; return 1; }
-  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/requirements.txt" --output "$materials_dir/requirements.txt" || { echo 'requirements.txtを取得できません。'; return 1; }
-  cd -- "$materials_dir" || { echo '取得先へ移動できません。'; return 1; }
-}
-if get_udemy5_s06_materials; then
-  printf '固定版の3ファイルを取得しました: %s\n' "$PWD"
-else
-  echo '演習を開始せず、この取得ブロックだけを再実行してください。CloudShellのセッションはそのまま使えます。'
-fi
-unset -f get_udemy5_s06_materials
-```
+4. 第33講の「補足（実習前）」で取得した3ファイルがあるディレクトリで、以下のコマンドを実行します。すでに取得した方は再ダウンロード不要です。
 
 まずCloudShellでCLIの確認をします。
 
@@ -87,7 +64,7 @@ sha256sum exercise.py requirements.txt
 
 ## 1. 専用Poolの作成
 
-以下は**新しい専用Poolだけ**を作るセットアップの骨格です。同じセッションで上から進め、既存の `udemy5-s06-l05-*.env` が見つかった場合は、新規作成せず「中断・削除」を先に行います。`set -x` は使いません。
+この実習では**新しい専用Pool**を1つだけ作ります。同じセッションで上から進め、既存の `udemy5-s06-l05-*.env` が見つかった場合は、新規作成せず「中断・削除」を先に行います。`set -x` は使いません。
 
 ```bash
 set -euo pipefail
@@ -105,7 +82,6 @@ POOL_ID=''
 CLIENT_ID=''
 CLIENT_SECRET=''
 STATE_FILE="$STATE_DIR_REAL/udemy5-s06-l05-${TAG}.env"
-WORK_DIR="$(mktemp -d "/tmp/udemy5-s06-l05-${TAG}.XXXXXX")"
 umask 077
 save_state() {
   STATE_TMP="$(mktemp "$STATE_DIR_REAL/.udemy5-s06-state-${TAG}.XXXXXX")" || return 1
@@ -121,18 +97,32 @@ DOMAIN_HOST='$DOMAIN_HOST'
 CLIENT_ID='$CLIENT_ID'
 EOF
   then rm -f -- "$STATE_TMP"; return 1; fi
-  chmod 600 "$STATE_TMP"
-  if ! mv -f -- "$STATE_TMP" "$STATE_FILE"; then rm -f -- "$STATE_TMP"; return 1; fi
+  if ! chmod 600 "$STATE_TMP" || ! mv -f -- "$STATE_TMP" "$STATE_FILE"; then rm -f -- "$STATE_TMP"; return 1; fi
 }
-save_state
 ```
 
-state fileには再開・削除に必要な非秘密IDと一時pathだけを書きます。Client Secret、AWS Account/ARN、JWT、token responseは保存しません。次にdomain prefixが空いていることを確認します。AWS CLIエラーは「空き」とみなしません。
+認証ドメインの接頭辞を照会します。未使用を示す `None` が返ったときだけ、状態を保存してから専用のUser Poolを作ります。 保存するのは片付けに必要な識別子と作業場所だけです。シークレットやトークン、アカウント番号、ARNは保存しません。
+
+- **「作成前に停止」と表示された場合**は、今回の状態ファイルはまだありません。接頭辞が使用中なら別の名前が必要です。照会や保存に失敗した場合は、原因を解消してください。新しいBashで保存先とアカウントを確認し、上のTAGを作るブロックからやり直すと、新しい接頭辞が決まります。
+- **すでに状態ファイルがある場合や、作成要求を送ったか分からない場合**は、やり直さず「4. 中断・削除」に進んでください。Pool IDが空でも、ファイルは削除しないでください。
 
 ```bash
-DOMAIN_OWNER="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$DOMAIN_PREFIX" --query 'DomainDescription.UserPoolId' --output text)"
-if [[ "$DOMAIN_OWNER" != 'None' && -n "$DOMAIN_OWNER" ]]; then
-  echo 'prefixは使用中です。新しいTAGを選び直してください。'
+if [[ -e "$STATE_FILE" || -L "$STATE_FILE" ]]; then
+  echo '今回の状態ファイルがあります。作成を繰り返さず、片付けの手順で確認してください。'
+  exit 1
+fi
+if ! DOMAIN_OWNER="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$DOMAIN_PREFIX" --query 'DomainDescription.UserPoolId' --output text)" || [[ -z "$DOMAIN_OWNER" ]]; then
+  echo '作成前に停止しました。接頭辞の空きを確認できません。照会結果を確認してください。'
+  exit 1
+fi
+if [[ "$DOMAIN_OWNER" != 'None' ]]; then
+  echo '作成前に停止しました。この接頭辞は使用中です。'
+  exit 1
+fi
+WORK_DIR="$(mktemp -d "/tmp/udemy5-s06-l05-${TAG}.XXXXXX")"
+if ! save_state; then
+  rmdir -- "$WORK_DIR" || echo '作業用フォルダが残っています。中身を確認してください。'
+  echo '作成前に停止しました。状態を保存できません。保存先の容量と書き込み権限を確認してください。'
   exit 1
 fi
 POOL_ID="$(aws cognito-idp create-user-pool --region "$REGION" --pool-name "$POOL_NAME" --user-pool-tier LITE --deletion-protection INACTIVE --user-pool-tags "Purpose=udemy5-s06-l05,RunTag=$TAG" --issuer-configuration Type=ORIGINAL --query 'UserPool.Id' --output text)"

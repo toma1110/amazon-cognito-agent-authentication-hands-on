@@ -97,19 +97,30 @@ EOF
     return 1
   fi
 }
-save_state
 ```
 
-prefixが未使用であることを照会します。照会エラーは空きと見なさず止めます。
+認証ドメインの接頭辞を照会します。未使用を示す `None` が返ったときだけ、状態を保存してから専用のUser Poolを作ります。 続けて、検索の許可を定義するResource Serverを作ります。
+
+- **「作成前に停止」と表示された場合**は、今回の状態ファイルはまだありません。接頭辞が使用中なら別の名前が必要です。照会や保存に失敗した場合は、原因を解消してください。新しいBashで保存先とアカウントを確認し、上のRunTagを作るブロックからやり直すと、新しい接頭辞が決まります。
+- **すでに状態ファイルがある場合や、作成要求を送ったか分からない場合**は、やり直さず「中断後の再開」に進んでください。Pool IDが空でも、ファイルは削除しないでください。
 
 ```bash
-OWNER="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --query 'DomainDescription.UserPoolId' --output text)"
-if [[ "$OWNER" != None && -n "$OWNER" ]]; then echo 'Prefixは使用中です。新しいRunTagを選んでください。'; exit 1; fi
-```
-
-Liteの専用PoolとResource Serverを作成します。確認用タグで所有を追跡します。
-
-```bash
+if [[ -e "$STATE_FILE" || -L "$STATE_FILE" ]]; then
+  echo '今回の状態ファイルがあります。作成を繰り返さず、片付けの手順で確認してください。'
+  exit 1
+fi
+if ! OWNER="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --query 'DomainDescription.UserPoolId' --output text)" || [[ -z "$OWNER" ]]; then
+  echo '作成前に停止しました。接頭辞の空きを確認できません。照会結果を確認してください。'
+  exit 1
+fi
+if [[ "$OWNER" != 'None' ]]; then
+  echo '作成前に停止しました。この接頭辞は使用中です。'
+  exit 1
+fi
+if ! save_state; then
+  echo '作成前に停止しました。状態を保存できません。保存先の容量と書き込み権限を確認してください。'
+  exit 1
+fi
 POOL_ID="$(aws cognito-idp create-user-pool --region "$REGION" --pool-name "$POOL_NAME" --user-pool-tier LITE --deletion-protection INACTIVE --user-pool-tags "Purpose=udemy5-s05-l05,RunTag=$TAG" --query 'UserPool.Id' --output text)"
 save_state
 aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,Name:Name,Tier:UserPoolTier,DeletionProtection:DeletionProtection,RunTag:UserPoolTags.RunTag}' --output table
@@ -234,7 +245,9 @@ macOS/Linuxでは次を実行します。
 
 Scope不足を確認するには、アプリのトップへ戻り**openidのみでサインイン**を一度選びます。同じ架空ユーザーを使い、新規ユーザーは作りません。要求Scopeは`openid`だけです。Cognitoがブラウザーの既存ログインを再利用することがあります。callback後に**ScopeなしアクセストークンでFAQ検索**を押すと、期待結果はHTTP 403 `required_scope_missing`です。APIは発行済みtoken claimを読み、tokenを変更しません。各flowは認可コード、ランダムなS256 PKCE verifier、`state`、`nonce`を使います。code交換はHTTPS token endpointへ直接送ります。短時間だけ有効なHttpOnly SameSite=Lax cookieをcallback stateに結び付け、stateは一度だけ消費します。
 
-今回の実機確認では、CloudShell上で同じloopbackアプリに対して認可HTTPクライアントを使い、検索HTTP 200、同じ認可flowでのID token検索HTTP 401、`openid`のみのAccess token検索HTTP 403を確認しました。これはCloudShell上のHTTP検証結果であり、Chromeを操作して成功させた結果ではありません。
+**403を試す前に409が出たとき**　`sign_in_with_openid_only_first` は、検索用の権限がある状態で「Scopeなし」のボタンを押したときにアプリが返す案内です。トップで「openidのみでサインイン」を選び、戻ってから「ScopeなしアクセストークンでFAQ検索」をもう一度押してください。利用者を作り直す必要はありません。
+
+初回は東京のCloudShell内でHTTPクライアントを使い、その後、WindowsのPCでChromeからサインインして確認しました。どちらも検索は200、IDトークンでの検索は401、検索に必要なスコープを持たないアクセストークンでの検索は403でした。
 
 画面とPython HTTP handlerは認可コード、token、password、request query stringを出力しません。tokenはサーバーのメモリに保持し、ブラウザーへ返しません。HttpOnly SameSite session cookieで利用するtokenを選びます。ローカルUI adapterは選んだtokenを別の検証routeへサーバー間の`Authorization: Bearer` requestとして渡します。ブラウザーはtokenを送受信しません。検証routeは信頼するissuerのJWKSで署名・有効期限・issuerを確認し、その後`token_use=access`、`client_id`、`faq/search`の順に照合します。このUser Pool access tokenのflowでは`aud`を必須にしません。FAQは固定された架空データで、指定話題だけを返す読み取り専用APIです。サーバーはloopbackにbindします。
 

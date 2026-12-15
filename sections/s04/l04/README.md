@@ -64,7 +64,7 @@ stat -c '%a %u %n' -- "$UDEMY5_STATE_DIR"
 
 ## セットアップ
 
-この手順はCloudShellの**同じBashセッション**で上から実行します。新しい専用Poolを作る前に、ホームに前回実行の状態ファイルがないか確認してください。残っていれば「中断後の再開と削除」で正しい所有Poolを照合し、先にcleanupします。shell trace set -x は使いません。 AWS CLIやguardにより現在のCloudShell Bashが終了した場合は、ログイン済みコンソールからCloudShellを再度開き、状態ファイルを復元してcleanupしてください。状態を照合できないまま新しいTAGで作成を始めないでください。
+この手順はCloudShellの**同じBashセッション**で上から実行します。新しい専用Poolを作る前に、ホームに前回実行の状態ファイルがないか確認してください。残っていれば「中断後の再開と削除」で正しい所有Poolを照合し、先にcleanupします。shell trace set -x は使いません。 状態を保存した後にCloudShellのBashが終了した場合は、ログイン済みコンソールからCloudShellを再度開き、状態ファイルを復元してcleanupしてください。状態を照合できないまま新しいTAGで作成を始めないでください。
 
 ### 1. 実行変数と再開用ファイル
 
@@ -93,7 +93,6 @@ JWKS_URI=''
 STATE_FILE="$STATE_DIR_REAL/udemy5-s04-l04-${TAG}.env"
 
 umask 077
-WORK_DIR="$(mktemp -d "/tmp/udemy5-s04-l04-$TAG.XXXXXX")"
 save_state() {
   STATE_TMP="$(mktemp "$STATE_DIR_REAL/.udemy5-s04-state-${TAG}.XXXXXX")" || return 1
   if ! cat >"$STATE_TMP" <<EOF
@@ -115,34 +114,43 @@ DISCOVERY_URL='$DISCOVERY_URL'
 JWKS_URI='$JWKS_URI'
 EOF
   then rm -f -- "$STATE_TMP"; return 1; fi
-  chmod 600 "$STATE_TMP"
-  if ! mv -f -- "$STATE_TMP" "$STATE_FILE"; then rm -f -- "$STATE_TMP"; return 1; fi
+  if ! chmod 600 "$STATE_TMP" || ! mv -f -- "$STATE_TMP" "$STATE_FILE"; then rm -f -- "$STATE_TMP"; return 1; fi
 }
 
 USER_POOL_ID=''
 CLIENT_SECRET=''
-save_state
 ```
 
-まずprefixが未使用か確認します。`None`なら未登録です。別PoolのIDが返った場合は、異なる `TAG` とdomain prefixを選び直してください。AWSコマンド自体が失敗した場合は空きとは扱わず、原因を確認します。
+### 2. 空きを確認してUser Poolを作成
+
+認証ドメインの接頭辞を照会します。未使用を示す `None` が返ったときだけ、状態を保存してから専用のUser Poolを作ります。
+
+- **「作成前に停止」と表示された場合**は、今回の状態ファイルはまだありません。接頭辞が使用中なら別の名前が必要です。照会や保存に失敗した場合は、原因を解消してください。新しいBashで保存先とアカウントを確認し、上の手順1からやり直すと、新しい接頭辞が決まります。
+- **すでに状態ファイルがある場合や、作成要求を送ったか分からない場合**は、やり直さず「中断後の再開と削除」に進んでください。Pool IDが空でも、ファイルは削除しないでください。
 
 ```bash
-DOMAIN_OWNER="$(aws cognito-idp describe-user-pool-domain \
+if [[ -e "$STATE_FILE" || -L "$STATE_FILE" ]]; then
+  echo '今回の状態ファイルがあります。作成を繰り返さず、片付けの手順で確認してください。'
+  exit 1
+fi
+if ! DOMAIN_OWNER="$(aws cognito-idp describe-user-pool-domain \
   --region "$REGION" \
   --domain "$USER_POOL_DOMAIN_PREFIX" \
   --query 'DomainDescription.UserPoolId' \
-  --output text)"
-if [[ "$DOMAIN_OWNER" != 'None' && -n "$DOMAIN_OWNER" ]]; then
-  echo 'このprefixは使用中です。新しいTAGを選び、作成を始める前に未使用を確認してください。'
+  --output text)" || [[ -z "$DOMAIN_OWNER" ]]; then
+  echo '作成前に停止しました。接頭辞の空きを確認できません。照会結果を確認してください。'
   exit 1
 fi
-```
-
-`DOMAIN_OWNER`が `None` のときだけ、次へ進みます。
-
-### 2. User Poolを作成
-
-```bash
+if [[ "$DOMAIN_OWNER" != 'None' ]]; then
+  echo '作成前に停止しました。この接頭辞は使用中です。'
+  exit 1
+fi
+WORK_DIR="$(mktemp -d "/tmp/udemy5-s04-l04-$TAG.XXXXXX")"
+if ! save_state; then
+  rmdir -- "$WORK_DIR" || echo '作業用フォルダが残っています。中身を確認してください。'
+  echo '作成前に停止しました。状態を保存できません。保存先の容量と書き込み権限を確認してください。'
+  exit 1
+fi
 USER_POOL_ID="$(aws cognito-idp create-user-pool \
   --region "$REGION" \
   --pool-name "$POOL_NAME" \
