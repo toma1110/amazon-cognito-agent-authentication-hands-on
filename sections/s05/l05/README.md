@@ -123,9 +123,11 @@ if ! save_state; then
 fi
 POOL_ID="$(aws cognito-idp create-user-pool --region "$REGION" --pool-name "$POOL_NAME" --user-pool-tier LITE --deletion-protection INACTIVE --user-pool-tags "Purpose=udemy5-s05-l05,RunTag=$TAG" --query 'UserPool.Id' --output text)"
 save_state
-aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,Name:Name,Tier:UserPoolTier,DeletionProtection:DeletionProtection,RunTag:UserPoolTags.RunTag}' --output table
+aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,Name:Name,Tier:UserPoolTier,DeletionProtection:DeletionProtection,RunTag:UserPoolTags.RunTag,PasswordPolicy:Policies.PasswordPolicy}' --output json
 aws cognito-idp create-resource-server --region "$REGION" --user-pool-id "$POOL_ID" --identifier "$RESOURCE_ID" --name 'Synthetic FAQ API' --scopes ScopeName=search,ScopeDescription='Search synthetic FAQ'
 ```
+
+この出力の `PasswordPolicy` は、後で演習用パスワードを決めるときに使います。
 
 HTTPS Cognito prefix domainはmanaged login version 1（classic UI）で作ります。作成中は照会で待ち、createを繰り返しません。
 
@@ -140,23 +142,49 @@ aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" 
 CLIENT_ID="$(aws cognito-idp create-user-pool-client --region "$REGION" --user-pool-id "$POOL_ID" --client-name faq-web --no-generate-secret --supported-identity-providers COGNITO --callback-urls "$CALLBACK" --allowed-o-auth-flows code --allowed-o-auth-scopes openid "$SEARCH_SCOPE" --allowed-o-auth-flows-user-pool-client --query 'UserPoolClient.ClientId' --output text)"
 save_state
 aws cognito-idp set-ui-customization --region "$REGION" --user-pool-id "$POOL_ID" --client-id "$CLIENT_ID" --css '.banner-customizable { background-color: #f0f0f0; }' --query 'UICustomization.CSSVersion' --output text
-aws cognito-idp describe-user-pool-client --region "$REGION" --user-pool-id "$POOL_ID" --client-id "$CLIENT_ID" --query 'UserPoolClient.{Name:ClientName,ClientId:ClientId,HasSecret:ClientSecret!=`null`,Flows:AllowedOAuthFlows,Scopes:AllowedOAuthScopes,Callbacks:CallbackURLs,Providers:SupportedIdentityProviders}' --output json
+printf '今回のClient ID: %s\n架空ユーザー名: %s\n' "$CLIENT_ID" "$USER_NAME"
+aws cognito-idp describe-user-pool-client --region "$REGION" --user-pool-id "$POOL_ID" --client-id "$CLIENT_ID" --query 'UserPoolClient.{Name:ClientName,ClientId:ClientId,HasSecret:ClientSecret!=`null`,OAuthEnabled:AllowedOAuthFlowsUserPoolClient,Flows:AllowedOAuthFlows,Scopes:AllowedOAuthScopes,Callbacks:CallbackURLs,Providers:SupportedIdentityProviders}' --output json
 ```
+
+第4章と同じ名前の `faq-web` ですが、ここで使うのは今作ったアプリクライアントです。最後のJSONを次の表と照合します。配列の順番は問いません。
+
+| 項目 | 今回の設定 |
+| --- | --- |
+| `Name` と `ClientId` | `faq-web` と、直前の「今回のClient ID」と同じ値 |
+| `HasSecret` と `OAuthEnabled` | それぞれ `false` と `true` |
+| `Providers` と `Flows` | それぞれ `COGNITO` のみ、`code` のみ |
+| `Scopes` | `openid` と `faq/search` の2つ |
+| `Callbacks` | `http://localhost:8765/callback` のみ |
+
+値が違う場合や照会できなかった場合は、ユーザーを作らずに停止します。作成コマンドは再実行せず、状態ファイルを残して[中断後の再開](#中断後の再開)に進んでください。
 
 ### 演習用パスワードの準備
 
-架空のネイティブユーザーを1人だけ作ります。表示してよい確認用ユーザー名`$USER_NAME`を確認し、必要なら記録します。受講者はこの実習だけで使うパスワードを新しく決め、CloudShellで非表示入力します。入力の案内には「一時パスワード」と表示されます。ユーザー作成時は `TemporaryPassword` として登録し、直後に同じ値を `Permanent=True` で確定します。設定が完了したら、手元のPCのChromeでCognitoに初めてサインインするときから同じ演習用パスワードを使えます。
+1. 「架空ユーザー名」に表示された `learner-` で始まる名前を控えます。後で手元のPCのChromeからサインインするときに使います。
+2. User Pool作成直後の `PasswordPolicy` を見て、この演習専用のパスワードを新しく決めます。`MinimumLength` 以上の文字数にし、`RequireUppercase`（英大文字）、`RequireLowercase`（英小文字）、`RequireNumbers`（数字）、`RequireSymbols`（記号）のうち、`true` の種類をそれぞれ1文字以上含めます。ほかで使っているパスワードは使いません。
+3. 次のブロックを **先頭の `{` から最後の `}` まで** CloudShellに貼り付けて実行します。「一時パスワード」と表示されてから、決めた値だけを入力し、Enterを押します。入力した文字は表示されません。
 
-実在の利用者は使いません。ほかで使っているパスワードは使い回さないでください。パスワードは標準入力だけで渡し、コマンド引数・画面表示・ファイル・履歴には残しません。`SUPPRESS`によりCognitoから招待を送信しません。
+架空ユーザーを1人作り、入力した一時パスワードをそのままサインイン用に確定します。パスワードは標準入力で渡し、コマンド引数・画面・ファイル・履歴には残しません。`SUPPRESS` により招待は送信しません。
 
 ```bash
-read -rsp 'この架空ユーザー用の強い一時パスワードを入力（非表示）: ' TEMP_PASSWORD; printf '\n'
-printf '%s' "$TEMP_PASSWORD" | python3 -c 'import boto3,sys; r,p,u=sys.argv[1:]; boto3.client("cognito-idp",region_name=r).admin_create_user(UserPoolId=p,Username=u,TemporaryPassword=sys.stdin.read(),MessageAction="SUPPRESS",UserAttributes=[{"Name":"preferred_username","Value":"FAQ-Learner"}])' "$REGION" "$POOL_ID" "$USER_NAME"
-USER_CREATED=1
-save_state
-printf '%s' "$TEMP_PASSWORD" | python3 -c 'import boto3,sys; r,p,u=sys.argv[1:]; boto3.client("cognito-idp",region_name=r).admin_set_user_password(UserPoolId=p,Username=u,Password=sys.stdin.read(),Permanent=True)' "$REGION" "$POOL_ID" "$USER_NAME"
-unset TEMP_PASSWORD
+{
+  unset TEMP_PASSWORD
+  if ! IFS= read -rsp 'この架空ユーザー用の強い一時パスワードを入力（非表示）: ' TEMP_PASSWORD || [[ -z "$TEMP_PASSWORD" ]]; then
+    unset TEMP_PASSWORD
+    printf '\n入力がないためユーザーを作成せずに停止します。\n'
+    exit 1
+  fi
+  printf '\n'
+  printf '%s' "$TEMP_PASSWORD" | python3 -c 'import boto3,sys; r,p,u=sys.argv[1:]; boto3.client("cognito-idp",region_name=r).admin_create_user(UserPoolId=p,Username=u,TemporaryPassword=sys.stdin.read(),MessageAction="SUPPRESS",UserAttributes=[{"Name":"preferred_username","Value":"FAQ-Learner"}])' "$REGION" "$POOL_ID" "$USER_NAME"
+  USER_CREATED=1
+  save_state
+  printf '%s' "$TEMP_PASSWORD" | python3 -c 'import boto3,sys; r,p,u=sys.argv[1:]; boto3.client("cognito-idp",region_name=r).admin_set_user_password(UserPoolId=p,Username=u,Password=sys.stdin.read(),Permanent=True)' "$REGION" "$POOL_ID" "$USER_NAME"
+  unset TEMP_PASSWORD
+  echo '設定が完了しました。初回から同じパスワードでサインインできます。'
+}
 ```
+
+「設定が完了しました」と表示されたら、次の手順に進みます。途中で止まった場合は、状態ファイルを残して[中断後の再開](#中断後の再開)に進んでください。`USER_CREATED=1` だけでは、パスワードの確定まで成功したかは分かりません。
 
 ## 2. ローカルアプリを準備する
 
