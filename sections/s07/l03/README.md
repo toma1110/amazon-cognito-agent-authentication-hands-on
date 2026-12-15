@@ -106,22 +106,22 @@ RuntimeとDEFAULTエンドポイントの準備には数分かかることがあ
   --account "$EXPECTED_ACCOUNT" --work-dir "$WORK_DIR" test
 ```
 
-出力はHTTP状態とツール結果を分けて読みます。Runtime入口で止まった要求から、GatewayやLambdaの状態を判断することはできません。GatewayがHTTPで応答しても、MCPのツール結果にエラーが記録される場合があります。
+画面と `$WORK_DIR/outcomes.json` では結果の順番が違います。**表の1列目のキーで照合**してください。たとえば、保存ファイルの先頭にある `gateway_m2m_access` は、表の2行目のM2M用の結果です。
 
-東京リージョンの専用環境では、次の結果になりました。許可された呼び出しでは、架空の更新状況を示す `S07_OK` がツール結果に含まれます。スクリプトはその一致を `fixture_marker_observed` で表示します。
+`http_status` は直接呼んだ相手の応答です。Runtime経由でGatewayまで進むと、さらに `gateway_http_status` が記録されます。MCPの応答があるときは、エラーの有無をGatewayの直接呼び出しでは `mcp_is_error`、Runtime経由では `gateway_mcp_error` で確認します。`fixture_marker_observed=true` は、架空の更新状況を示す目印 `S07_OK` が見つかったという意味です。
 
-| 試した要求 | 観測したHTTP状態 | ツール結果 |
+| 結果のキーと試した要求 | 東京で観測したHTTP状態 | ツール結果 |
 | --- | --- | --- |
-| 利用者用アクセストークンでGatewayを直接呼ぶ | Gateway 403 | エラー、固定結果なし |
-| M2M用アクセストークンでGatewayを直接呼ぶ | Gateway 200 | 成功、固定結果あり |
-| 利用者用アクセストークンでRuntimeを呼ぶ | Runtime 200、Gateway 200 | 成功、固定結果あり |
-| 同じ利用者のIDトークンでRuntimeを呼ぶ | Runtime 401 | 固定結果なし |
-| M2M用アクセストークンでRuntimeを呼ぶ | Runtime 401 | 固定結果なし |
-| 専用GatewayロールからLambdaへの許可を外し、利用者用アクセストークンでRuntimeを呼ぶ | Runtime 200、Gateway 200 | MCPツールのエラー、固定結果なし |
+| `gateway_user_access`<br>利用者用アクセストークンでGatewayを直接呼ぶ | Gateway 403 | 入口で拒否、目印なし |
+| `gateway_m2m_access`<br>M2M用アクセストークンでGatewayを直接呼ぶ | Gateway 200 | 成功、目印あり |
+| `runtime_user_access`<br>利用者用アクセストークンでRuntimeを呼ぶ | Runtime 200、Gateway 200 | 成功、目印あり |
+| `runtime_user_id_token`<br>同じ利用者のIDトークンでRuntimeを呼ぶ | Runtime 401 | 目印なし |
+| `runtime_m2m_access`<br>M2M用アクセストークンでRuntimeを呼ぶ | Runtime 401 | 目印なし |
+| `runtime_after_gateway_lambda_permission_removed`<br>GatewayロールのLambda呼び出し許可を外し、利用者用アクセストークンでRuntimeを呼ぶ | Runtime 200、Gateway 200 | MCPツールのエラー、目印なし |
 
-Runtimeの利用者用アクセストークンで成功した行と、同じトークンでGatewayを直接呼ぶと拒否された行を比べます。RuntimeのコードはAgentCore Identityに `M2M` と `faq/status.read` を指定して、Gateway用の別のトークンを受け取ります。最後の行では、同じ入口とGateway認証を使い、GatewayロールのLambda呼び出し許可だけを外しています。
+**表の1行目と3行目**は同じ利用者用アクセストークンです。RuntimeはAgentCore Identityに `M2M` と `faq/status.read` を指定し、別のトークンでGatewayを呼びます。**3行目と6行目**ではHTTPはどちらも200ですが、権限を外した後は `gateway_mcp_error=true` で目印がありません。Runtimeの入口で止まった4・5行目からは、GatewayやLambdaの状態を判断できません。
 
-最後に `INTEGRATED_CASE_OUTCOMES_MATCHED=true` が表示されれば、6件の結果が想定と一致しています。`IAM_NEGATIVE_SKIPPED_WITHOUT_POSITIVE_BASELINES=true` が出た場合は、前提となる成功を確認できず、最後の権限比較を省略しています。権限を外して拒否された証拠にはなりません。不一致や途中停止でも、同じ環境で `test` を繰り返さず、手順5へ進みます。
+`INTEGRATED_CASE_OUTCOMES_MATCHED=true` は6件が判定条件を満たしたという意味です。表の1・4・5行目は401と403のどちらも拒否として判定します。各キーで実際の数字を確認しましょう。HTTPの数字だけでは、どのJWT条件で拒否されたかまでは分かりません。`IAM_NEGATIVE_SKIPPED_WITHOUT_POSITIVE_BASELINES=true` なら、前提となる成功を確認できず6行目の比較を省略しています。権限を外して拒否された証拠にはなりません。不一致や途中停止でも、同じ環境で `test` を繰り返さず、手順5へ進みます。
 
 ## 5. 後片付けをする
 
