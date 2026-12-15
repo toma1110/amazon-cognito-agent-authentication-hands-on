@@ -21,9 +21,9 @@ AWS実習では東京リージョン `ap-northeast-1` を使い、実在の利�
 
 | 順 | 講義（章・通し番号） | 実習と環境の扱い | 固定版README |
 | ---: | --- | --- | --- |
-| 1 | 第4章・第18講（S04 L04） | 専用User Poolと2種類のApp Clientを用意し、この講義内で片付ける | [第18講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/3977231e750a23b95a03f08c6dce16e0a9f14584/sections/s04/l04/README.md) |
-| 2 | 第5章・第26講（S05 L05） | PKCEでローカルFAQ APIを呼び、この講義内で専用Poolを片付ける | [第26講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/62cfefb7e274fb64bdb36fc3e9bf4fd2569a2bea/sections/s05/l05/README.md) |
-| 3 | 第6章・第33講（S06 L05） | M2M tokenで更新状況を読み、この講義内で専用Poolを片付ける | [第33講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/d91525624f39e254d5fd7f423e20d9978369dc23/sections/s06/l05/README.md) |
+| 1 | 第4章・第18講（S04 L04） | 専用User Poolと2種類のApp Clientを用意し、この講義内で片付ける | [第18講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/481aaced3d4c2d0628513d22f979c0b9ac6a69de/sections/s04/l04/README.md) |
+| 2 | 第5章・第26講（S05 L05） | PKCEでローカルFAQ APIを呼び、この講義内で専用Poolを片付ける | [第26講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/481aaced3d4c2d0628513d22f979c0b9ac6a69de/sections/s05/l05/README.md) |
+| 3 | 第6章・第33講（S06 L05） | M2M tokenで更新状況を読み、この講義内で専用Poolを片付ける | [第33講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/481aaced3d4c2d0628513d22f979c0b9ac6a69de/sections/s06/l05/README.md) |
 | 4 | 第7章・第38講（S07 L03） | Runtime、Gateway、Lambdaの境界を確認し、この講義内で環境を片付ける | [第38講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/a847005090088ce9c370a4f35860cc05d0b048ad/sections/s07/l03/README.md) |
 | 5 | 第9章・第49講（S09 L02） | [共通準備](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/0a9f86757094edbd1c78954e1d7522c247f0077c/sections/s09/README.md)のあとSecret欠落とScope不一致を切り分ける。第53講まで使い、第59講で片付ける | [第49講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/0a9f86757094edbd1c78954e1d7522c247f0077c/sections/s09/l02/README.md) |
 | 6 | 第9章・第50講（S09 L03） | allowedClients不一致を切り分ける | [第50講の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/0a9f86757094edbd1c78954e1d7522c247f0077c/sections/s09/l03/README.md) |
@@ -40,7 +40,7 @@ AWS実習では東京リージョン `ap-northeast-1` を使い、実在の利�
 
 - 第26講｜演習用パスワードと初回サインイン [パスワード準備の手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/c4fcf486f62abd2a52907e7ed7dc414e894a539d/sections/s05/l05/README.md#L135-L139)
 - 第26講｜PCに演習ファイルを用意 [固定版ZIPの取得・展開](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/2b8c0645f6abf31839763e926adbac0f9f2c3449/sections/s05/l05/README.md#L146-L164)
-- 第33講｜CloudShellから固定版ファイルを取得・照合 [取得手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/b6b58f573428c5879ea4cf0091d371dd8447d62c/sections/s06/l05/README.md#L48-L87)
+- 第33講｜CloudShellから固定版ファイルを取得・照合 [取得手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/d79cd4d118655116d39662f3c50166fed0353a81/sections/s06/l05/README.md#L48-L87)
 - 第9章｜教材の取得・展開をやり直す [第9章用に作った環境の作業ディレクトリと状態ファイルを使って再開](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/0a9f86757094edbd1c78954e1d7522c247f0077c/sections/s09/README.md#L28-L75)
 - 第59講｜AWS側の完了記録から片付けを再開 [片付けの確認手順](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/0a9f86757094edbd1c78954e1d7522c247f0077c/sections/s10/l04/README.md#L7-L13)
 
