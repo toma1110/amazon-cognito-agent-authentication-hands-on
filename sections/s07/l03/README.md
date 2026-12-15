@@ -51,22 +51,33 @@ fi
 
 `EXERCISE_SOURCE_READY=true` が表示され、アカウントIDがAWSコンソールで選んだ学習用アカウントと一致し、リージョンが東京であることを確認します。一つでも確認できなければ、ここで止めてください。取得を中断した場合は、表示された一時フォルダーに途中までの教材が残ることがあります。まだAWSリソースは作られていません。失敗の原因を確認してから、このブロックを最初から実行して新しいフォルダーを使います。
 
-次の `EXPECTED_ACCOUNT` の引用符の中だけを、確認した12桁のアカウントIDに置き換えます。Runtime内で使うPython 3.12用の依存関係と、CloudShellで操作に使うSDKを別々に用意します。
+次のブロックは書き換えず、そのまま実行します。「学習用アカウントID」と表示されたら、AWSコンソールで確認した12桁の数字だけを入力して Enter を押します。入力中は数字が画面に表示されません。コマンド履歴に番号を残さないため、コマンドには書き込まないでください。
+
+Runtimeで使うPython 3.12用の依存関係と、CloudShellで操作に使うSDKを別々に用意します。
 
 ```bash
-export EXPECTED_ACCOUNT='<学習用アカウントの12桁のID>'
-export AWS_REGION=ap-northeast-1 AWS_DEFAULT_REGION=ap-northeast-1
-(
-  set -euo pipefail
-  : "${SOURCE_DIR:?先に教材を取得してください}" "${WORK_DIR:?作業フォルダーを準備してください}"
-  cd "$SOURCE_DIR"
-  python3 -m venv "$WORK_DIR/cli"
-  "$WORK_DIR/cli/bin/python" -m pip --no-cache-dir install -r requirements.txt 'uv==0.11.19'
-  UV_CACHE_DIR="$WORK_DIR/uv-cache" "$WORK_DIR/cli/bin/uv" pip install \
-    --python-platform aarch64-manylinux2014 --python-version 3.12 \
-    --only-binary ':all:' --require-hashes --target "$WORK_DIR/deps" -r runtime-deps.lock
-  "$WORK_DIR/cli/bin/python" package_runtime.py "$WORK_DIR/deps" "$WORK_DIR/runtime.zip"
-)
+set +x
+unset EXPECTED_ACCOUNT
+if IFS= read -r -s -p '学習用アカウントID（12桁）を入力してください。' EXPECTED_ACCOUNT &&
+   [[ "$EXPECTED_ACCOUNT" =~ ^[0-9]{12}$ ]]; then
+  printf '\n'
+  export EXPECTED_ACCOUNT
+  export AWS_REGION=ap-northeast-1 AWS_DEFAULT_REGION=ap-northeast-1
+  (
+    set -euo pipefail
+    : "${SOURCE_DIR:?先に教材を取得してください}" "${WORK_DIR:?作業フォルダーを準備してください}"
+    cd "$SOURCE_DIR"
+    python3 -m venv "$WORK_DIR/cli"
+    "$WORK_DIR/cli/bin/python" -m pip --no-cache-dir install -r requirements.txt 'uv==0.11.19'
+    UV_CACHE_DIR="$WORK_DIR/uv-cache" "$WORK_DIR/cli/bin/uv" pip install \
+      --python-platform aarch64-manylinux2014 --python-version 3.12 \
+      --only-binary ':all:' --require-hashes --target "$WORK_DIR/deps" -r runtime-deps.lock
+    "$WORK_DIR/cli/bin/python" package_runtime.py "$WORK_DIR/deps" "$WORK_DIR/runtime.zip"
+  )
+else
+  unset EXPECTED_ACCOUNT
+  printf '\n入力を中止しました。学習用アカウントIDの12桁の数字を確認し、このブロックをもう一度実行してください。\n' >&2
+fi
 ```
 
 パッケージ作成時に `RUNTIME_CODE_ZIP_SHA256` が表示されます。今回作成したZIPを識別するため、表示された値を控えます。CloudShellのホーム領域に空きが少ないときも、依存関係とZIPの保存先にはここで作った `/tmp` の専用ディレクトリを使います。
