@@ -25,4 +25,15 @@ L02が未実施で、共通準備が済んだら、次のコマンドを一度�
 - **Client Secretなし**の場合、CognitoのトークンエンドポイントがHTTP 400、`invalid_client`を返した実測例です。
 - **正しいClient SecretとScope**の場合、CognitoのトークンエンドポイントがHTTP 200を返した実測例です。
 
-実習プログラムの出力にはHTTP状態とリクエストIDの欄があり、拒否応答にはOAuthエラー分類も含まれます。トークン、Client Secret、応答本文は表示・保存されません。この講義では、失敗要求と成功トークン要求を各1件だけ送り、再試行しません。確認できたら、同じ環境のまま[第50講の手順](../l03/README.md)に進みます。
+## 次の講義に進む前に
+
+最後の `case_complete` は処理が終わった印です。Secretの有無で結果が変わったかは、次の2行を順に見て判断します。
+
+| 出力の `observation` | 講義で確認した値 |
+| --- | --- |
+| `cognito_missing_client_secret` | `http_status` が400、`oauth_error_category` が `invalid_client` |
+| `cognito_valid_secret_and_scope` | `http_status` が200 |
+
+`invalid_client` は[クライアント認証の失敗](https://docs.aws.amazon.com/cognito/latest/developerguide/token-endpoint.html)を示します。原因を絞るために、同じClient IDとScopeでSecretの有無だけを変えています。最初が400でもエラー分類が違う場合や、500が返った場合は、講義と同じ失敗を確認できていません。後の要求が200でも、最初の結果が講義と違うときや出力が途中で止まったときは再実行せず、[共通手順の「想定外の結果と中断時の確認」](../README.md#想定外の結果と中断時の確認)を確認してください。
+
+2行が講義の結果と一致し、`case_complete` が出たら、同じ環境のまま[第50講の手順](../l03/README.md)に進みます。
