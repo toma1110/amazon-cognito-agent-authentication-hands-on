@@ -45,30 +45,7 @@ stat -c '%a %u %n' -- "$UDEMY5_STATE_DIR"
 1. AWS IAM Identity Centerの既存セッションで指定された学習アカウントへログインし、ログイン済みコンソールから東京リージョンのCloudShell Bashを開きます。アクセスキー、`aws configure`、`aws sso login` は使いません。
 2. account/roleの確認は画面上で行い、番号やARNをREADME、履歴、チャットへ貼りません。コマンドを実行する場合も、値を記録せず、指定アカウントと一致するかだけ確認します。
 3. この手順はAWS CLI v2.42.0で確認しています。下の確認でCLIが `--issuer-configuration` を扱えることを確かめます。項目が見つからない場合はリソースを作成せず、AWS公式更新手順に従ってCLIを更新してからCloudShellを開き直します。User Poolの `IssuerConfiguration.Type` とDiscoveryのissuer/JWKSを照会できる権限も必要です。権限不足なら追加権限を自分で広げず、権限セット管理者へ確認します。
-4. 下のブロックで、CloudShellの `/tmp` に専用のディレクトリを作り、固定版の3ファイルを取得します。取得後の確認と演習コマンドは、そのディレクトリで実行します。CloudShellのホームは容量が限られるため、venvと実行時の一時ファイルは引き続き `/tmp` に置きます。
-
-#### 固定版の演習ファイルを取得する
-
-次のブロックは、片付け手順を更新した固定版から、手順書、プログラム、ライブラリ一覧を取得します。すでにこの版の3ファイルを取得した方は、取得先でCLIの確認へ進んでください。取得に失敗したときは演習へ進まず、このブロックだけをもう一度実行してください。失敗してもCloudShellのセッションは終了しません。
-
-```bash
-get_udemy5_s06_materials() {
-  local materials_dir base_url
-  materials_dir="$(mktemp -d /tmp/udemy5-s06-materials-XXXXXX)" || { echo '一時ディレクトリを作成できません。'; return 1; }
-  chmod 700 "$materials_dir" || { echo '一時ディレクトリを保護できません。'; return 1; }
-  base_url='https://raw.githubusercontent.com/toma1110/amazon-cognito-agent-authentication-hands-on/800829c6cfea6ebcad4931c028c7b0ce2649d56e/sections/s06/l05'
-  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/README.md" --output "$materials_dir/README.md" || { echo 'README.mdを取得できません。'; return 1; }
-  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/exercise.py" --output "$materials_dir/exercise.py" || { echo 'exercise.pyを取得できません。'; return 1; }
-  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/requirements.txt" --output "$materials_dir/requirements.txt" || { echo 'requirements.txtを取得できません。'; return 1; }
-  cd -- "$materials_dir" || { echo '取得先へ移動できません。'; return 1; }
-}
-if get_udemy5_s06_materials; then
-  printf '固定版の3ファイルを取得しました: %s\n' "$PWD"
-else
-  echo '演習を開始せず、この取得ブロックだけを再実行してください。CloudShellのセッションはそのまま使えます。'
-fi
-unset -f get_udemy5_s06_materials
-```
+4. 第33講の「補足（実習前）」で取得した3ファイルがあるディレクトリで、以下のコマンドを実行します。すでに取得した方は再ダウンロード不要です。
 
 まずCloudShellでCLIの確認をします。
 
@@ -276,7 +253,14 @@ token_or_secret_printed=false
 
 ## 4. 中断・削除
 
-この節では、演習を終えたときや中断したときに、作成したリソースと一時ファイルを片付けます。中断後も、まずこの節の最初から片付けを進めます。演習をやり直す場合は、片付けが完了してから準備に戻ってください。前回と同じ東京リージョンのCloudShellを使います。保存先や作業ディレクトリが見つからない場合は作り直さず、削除もせずに止めます。
+演習が終わったときも、途中で止まったときも、まずこの節の最初から片付けます。前回と同じ学習用アカウントと東京リージョンであることを確認し、通常のCloudShellを使ってください。演習をやり直す場合は、片付けが完了してから準備に戻ります。
+
+**CloudShellを開き直した場合**は、[ホームの外にある一時ファイルが消えていることがあります](https://docs.aws.amazon.com/cloudshell/latest/userguide/limits.html)。
+
+- **状態ファイルが残り、作業ディレクトリだけが消えたとき**は、そのまま下の手順を進めます。作業ディレクトリや仮想環境を作り直す必要はありません。状態ファイルを使って専用プールとドメインを照合し、残っていれば片付けます。
+- **状態ファイルやその保存先も見つからないとき**は、削除や再作成をせずに止めてください。特に一時保存先を使った場合は、状態ファイルも消えている可能性があります。AWSのリソースは残っていることがあるため、学習用アカウントの管理者に相談してください。
+
+### 状態ファイルの保存先を選ぶ
 
 - 同じBashを使っている方は、保存先を変更せず「状態ファイルの照合」へ進みます。
 - 別のBashで片付けを再開し、ホームに保存した方は、`unset UDEMY5_STATE_DIR` を実行して「状態ファイルの照合」へ進みます。
@@ -343,17 +327,25 @@ if path.name != run_name + '.env':
 work = Path(state['WORK_DIR'])
 if not re.fullmatch('/tmp/' + re.escape(run_name) + r'\.[A-Za-z0-9]{6}', state['WORK_DIR']):
     raise SystemExit('作業ディレクトリ名と実行タグが一致しません。')
-if not work.is_dir() or work.is_symlink() or work.resolve(strict=True) != work:
-    raise SystemExit('今回の作業ディレクトリを確認できません。')
-work_stat = work.stat()
-if work_stat.st_uid != os.geteuid() or stat.S_IMODE(work_stat.st_mode) != 0o700:
-    raise SystemExit('作業ディレクトリの所有者または権限が一致しません。')
+work_missing = False
+try:
+    work_stat = os.lstat(state['WORK_DIR'])
+except FileNotFoundError:
+    work_missing = True
+else:
+    if not stat.S_ISDIR(work_stat.st_mode) or stat.S_ISLNK(work_stat.st_mode):
+        raise SystemExit('今回の作業ディレクトリの種類が一致しません。')
+    if work_stat.st_uid != os.geteuid() or stat.S_IMODE(work_stat.st_mode) != 0o700:
+        raise SystemExit('作業ディレクトリの所有者または権限が一致しません。')
+    if work.resolve(strict=True) != work:
+        raise SystemExit('作業ディレクトリの実体パスが一致しません。')
 if state['DOMAIN_PREFIX'] != 'u5s06-' + state['TAG']:
     raise SystemExit('Unexpected domain prefix')
 if state['DOMAIN_HOST'] != state['DOMAIN_PREFIX'] + '.auth.ap-northeast-1.amazoncognito.com':
     raise SystemExit('Unexpected domain hostname')
 if state['POOL_NAME'] != 'udemy5-s06-l05-' + state['TAG']:
     raise SystemExit('Unexpected Pool name')
+state['_WORK_MISSING'] = 'true' if work_missing else 'false'
 print(json.dumps(state))
 PY
 )"
@@ -365,7 +357,12 @@ POOL_NAME="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["POOL_NAME"
 TAG="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["TAG"])' <<<"$STATE_JSON")"
 STATE_DIR="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["STATE_DIR"])' <<<"$STATE_JSON")"
 WORK_DIR="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["WORK_DIR"])' <<<"$STATE_JSON")"
+WORK_DIR_MISSING="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["_WORK_MISSING"])' <<<"$STATE_JSON")"
 unset STATE_JSON
+POOL_ABSENT=false
+if [[ "$WORK_DIR_MISSING" == true ]]; then
+  echo '作業ディレクトリはすでにありません。状態ファイルを使い、次の手順でAWS側を照合してください。'
+fi
 ```
 
 中断がPoolやClientの作成前に起きる場合に備え、parserは空の `POOL_ID` と `CLIENT_ID` を許容します。`POOL_ID` が空なら、run名が完全一致する候補を探し、`Purpose`、`RunTag`、削除保護の一致を確認できた場合だけ対象にします。Poolが見つからない場合も、domain未登録を確認してからローカルファイルだけを片付けます。
@@ -401,10 +398,9 @@ if [[ -z "$POOL_ID" ]]; then
 fi
 
 if [[ "$POOL_ABSENT" != true ]]; then
-  POOL_ERR="$WORK_DIR/pool-check.err"
-  if POOL_JSON="$(aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,Name:Name,DeletionProtection:DeletionProtection,Tags:UserPoolTags}' --output json 2>"$POOL_ERR")"; then
-    VERIFIED_POOL_ID="$(python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["Name"] == sys.argv[1] and p["Tags"].get("RunTag") == sys.argv[2] and p["Tags"].get("Purpose") == "udemy5-s06-l05" and p["DeletionProtection"] == "INACTIVE"; print(p["Id"])' "$POOL_NAME" "$TAG" <<<"$POOL_JSON")"
-    unset POOL_JSON
+  if POOL_RESULT="$(aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,Name:Name,DeletionProtection:DeletionProtection,Tags:UserPoolTags}' --output json 2>&1)"; then
+    VERIFIED_POOL_ID="$(python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["Name"] == sys.argv[1] and p["Tags"].get("RunTag") == sys.argv[2] and p["Tags"].get("Purpose") == "udemy5-s06-l05" and p["DeletionProtection"] == "INACTIVE"; print(p["Id"])' "$POOL_NAME" "$TAG" <<<"$POOL_RESULT")"
+    unset POOL_RESULT
     if [[ "$VERIFIED_POOL_ID" != "$POOL_ID" ]]; then
       echo 'Pool identity check failed; stop without deleting.'
       exit 1
@@ -414,7 +410,8 @@ if [[ "$POOL_ABSENT" != true ]]; then
       python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["ClientId"] == sys.argv[1] and c["ClientName"] == "faq-job"' "$CLIENT_ID" <<<"$CLIENT_INFO"
       unset CLIENT_INFO
     fi
-  elif grep -q 'ResourceNotFoundException' "$POOL_ERR"; then
+  elif [[ "$POOL_RESULT" == *'(ResourceNotFoundException)'* ]]; then
+    unset POOL_RESULT
     DOMAIN_OWNER="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$DOMAIN_PREFIX" --query 'DomainDescription.UserPoolId' --output text)"
     if [[ "$DOMAIN_OWNER" != 'None' ]]; then
       echo 'Pool is absent but domain is not confirmed unregistered; stop.'
@@ -422,10 +419,10 @@ if [[ "$POOL_ABSENT" != true ]]; then
     fi
     POOL_ABSENT=true
   else
+    unset POOL_RESULT
     echo 'Pool state could not be confirmed; stop without deleting.'
     exit 1
   fi
-  rm -f -- "$POOL_ERR"
 fi
 
 if [[ "$POOL_ABSENT" != true ]]; then
@@ -472,46 +469,60 @@ if [[ "$POOL_ABSENT" != true ]]; then
   fi
 
   aws cognito-idp delete-user-pool --region "$REGION" --user-pool-id "$POOL_ID"
-  POOL_ERR="$WORK_DIR/pool-check.err"
   POOL_ABSENT=false
+  POOL_CHECK_ERROR=''
   for attempt in {1..30}; do
-    if aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" >/dev/null 2>"$POOL_ERR"; then
+    if POOL_CHECK_ERROR="$(aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" 2>&1 >/dev/null)"; then
       sleep 10
-    elif grep -q 'ResourceNotFoundException' "$POOL_ERR"; then
+    elif [[ "$POOL_CHECK_ERROR" == *'(ResourceNotFoundException)'* ]]; then
       POOL_ABSENT=true
       break
     else
-      echo 'Pool absence is not confirmed; keep state and work directory.'
+      unset POOL_CHECK_ERROR
+      echo '削除後のプールの状態を照会できません。状態ファイルを残し、アカウントと照会権限を確認してください。'
       exit 1
     fi
   done
-  rm -f -- "$POOL_ERR"
+  unset POOL_CHECK_ERROR
   if [[ "$POOL_ABSENT" != true ]]; then
-    echo 'Pool deletion is still pending; keep state and work directory.'
+    echo 'プールの削除をまだ確認できません。状態ファイルは残し、時間を置いて手順4から確認してください。'
     exit 1
   fi
 fi
 echo 'DOMAIN_STATUS=UNREGISTERED DOMAIN_OWNER_NONE=true DEDICATED_POOL_ABSENT=true'
 ```
 
-上のブロックでドメインの登録がなく、専用プールも残っていないことを確認し、検証プログラムの終了を確かめてから実行します。今回の作業ディレクトリ（仮想環境を含む）と状態ファイルだけを削除します。一時保存先を選んだ場合は、最後に空になった保存先も取り除きます。
+上のブロックで `DOMAIN_STATUS=UNREGISTERED DOMAIN_OWNER_NONE=true DEDICATED_POOL_ABSENT=true` と表示され、検証プログラムも終了したことを確認してから実行します。今回の作業ディレクトリ（仮想環境を含む）が残っていれば状態ファイルと一緒に削除し、消えていれば状態ファイルだけを削除します。一時保存先を選んだ場合は、最後に空になった保存先も取り除きます。
 
 削除の直前に、実行タグ、絶対パス、所有者、権限を再確認します。照合できない場合は削除せずに止めます。状態ファイルの中身を手で書き換えたり、確認を省いて削除したりしないでください。
 
 ```bash
 set -euo pipefail
 STATE_DIR_REAL="$(realpath -e -- "$STATE_DIR")"
-WORK_DIR_REAL="$(realpath -e -- "$WORK_DIR")"
 STATE_FILE_REAL="$(realpath -e -- "$STATE_FILE")"
 if [[ "$STATE_DIR_REAL" != "$STATE_DIR" || "$STATE_DIR" != "${UDEMY5_STATE_DIR:-$HOME}" || -L "$STATE_DIR" ||
       "$(stat -c %u -- "$STATE_DIR_REAL")" != "$(id -u)" ]]; then
   echo '状態ファイルの保存先を確認できません。削除せずに停止します。'
   exit 1
 fi
-if [[ ! "$TAG" =~ ^[0-9]{14}-[0-9]+$ || ! "$WORK_DIR" =~ ^"/tmp/udemy5-s06-l05-${TAG}."[a-zA-Z0-9]{6}$ ||
-      "$WORK_DIR_REAL" != "$WORK_DIR" || ! -d "$WORK_DIR" || -L "$WORK_DIR" ||
-      "$(stat -c %u -- "$WORK_DIR_REAL")" != "$(id -u)" || "$(stat -c %a -- "$WORK_DIR_REAL")" != 700 ]]; then
-  echo '今回の作業ディレクトリを確認できません。削除せずに停止します。'
+if [[ ! "$TAG" =~ ^[0-9]{14}-[0-9]+$ || ! "$WORK_DIR" =~ ^"/tmp/udemy5-s06-l05-${TAG}."[a-zA-Z0-9]{6}$ ]]; then
+  echo '今回の作業ディレクトリ名を確認できません。削除せずに停止します。'
+  exit 1
+fi
+WORK_DIR_REAL=''
+if [[ -e "$WORK_DIR" || -L "$WORK_DIR" ]]; then
+  if [[ "$WORK_DIR_MISSING" == true ]]; then
+    echo '照合時に失われていた作業ディレクトリが再出現しました。削除せず停止します。'
+    exit 1
+  fi
+  WORK_DIR_REAL="$(realpath -e -- "$WORK_DIR")"
+  if [[ "$WORK_DIR_REAL" != "$WORK_DIR" || ! -d "$WORK_DIR" || -L "$WORK_DIR" ||
+        "$(stat -c %u -- "$WORK_DIR_REAL")" != "$(id -u)" || "$(stat -c %a -- "$WORK_DIR_REAL")" != 700 ]]; then
+    echo '今回の作業ディレクトリを確認できません。削除せずに停止します。'
+    exit 1
+  fi
+elif [[ "$WORK_DIR_MISSING" != true ]]; then
+  echo '照合後に作業ディレクトリが失われました。削除せず停止します。'
   exit 1
 fi
 if [[ ! -f "$STATE_FILE" || "$STATE_FILE_REAL" != "$STATE_FILE" || "$(dirname -- "$STATE_FILE_REAL")" != "$STATE_DIR_REAL" || "$STATE_FILE_REAL" != "$STATE_DIR_REAL/udemy5-s06-l05-${TAG}.env" || -L "$STATE_FILE" || "$(stat -c %u -- "$STATE_FILE_REAL")" != "$(id -u)" || "$(stat -c %a -- "$STATE_FILE_REAL")" != 600 ]]; then
@@ -522,12 +533,21 @@ if [[ -n "${UDEMY5_STATE_DIR:-}" && ( ! "$STATE_DIR_REAL" =~ ^/tmp/udemy5-state-
   echo '一時保存先が一致しません。削除せずに停止します。'
   exit 1
 fi
-if ! grep -Fxq -- "TAG='$TAG'" "$STATE_FILE_REAL" || ! grep -Fxq -- "WORK_DIR='$WORK_DIR_REAL'" "$STATE_FILE_REAL"; then
+if ! grep -Fxq -- "TAG='$TAG'" "$STATE_FILE_REAL" || ! grep -Fxq -- "WORK_DIR='$WORK_DIR'" "$STATE_FILE_REAL"; then
   echo '状態ファイルと削除対象が一致しません。削除せずに停止します。'
   exit 1
 fi
-printf 'Cleanup targets verified: %s and %s\n' "$WORK_DIR_REAL" "$STATE_FILE_REAL"
-rm -rf -- "$WORK_DIR_REAL"
+[[ "${POOL_ABSENT:-false}" == true ]] || { echo 'AWS上のPool不在が確認されていません。ローカルファイルを削除せず停止します。'; exit 1; }
+if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then
+  python3 - "$STATE_DIR_REAL" "$STATE_FILE_REAL" <<'PY'
+import sys
+from pathlib import Path
+if list(Path(sys.argv[1]).iterdir()) != [Path(sys.argv[2])]:
+    raise SystemExit('一時保存先に状態ファイル以外のものがあります。削除せずに停止します。')
+PY
+fi
+printf 'Cleanup targets verified: %s and %s\n' "${WORK_DIR_REAL:-already absent}" "$STATE_FILE_REAL"
+if [[ -n "$WORK_DIR_REAL" ]]; then rm -rf -- "$WORK_DIR_REAL"; fi
 rm -- "$STATE_FILE_REAL"
 if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then rmdir -- "$STATE_DIR_REAL"; fi
 echo 'LOCAL_TEMPORARY_FILES_REMOVED=true'
