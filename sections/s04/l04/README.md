@@ -573,24 +573,45 @@ if [[ ! "$TAG" =~ ^[0-9]{14}-[0-9]{1,5}$ || "$STATE_FILE" != "$STATE_DIR_REAL/ud
 if [[ ! "$WORK_DIR" =~ ^/tmp/udemy5-s04-l04-$TAG\.[[:alnum:]]{6}$ ]]; then echo "State file WORK_DIR does not match its recorded TAG."; exit 1; fi
 aws sts get-caller-identity --query '{Account:Account,Arn:Arn}' --output table
 if [[ "$REGION" != 'ap-northeast-1' ]]; then echo 'State region is not the expected Tokyo region.'; exit 1; fi
-if [[ -n "$USER_POOL_ID" ]]; then
-  if [[ ! "$USER_POOL_ID" =~ ^${REGION}_[[:alnum:]]+$ ]]; then echo 'State Pool ID does not match its recorded region.'; exit 1; fi
-  aws cognito-idp describe-user-pool \
-    --region "$REGION" \
-    --user-pool-id "$USER_POOL_ID" \
-    --query 'UserPool.{Id:Id,Name:Name,Tier:UserPoolTier,DeletionProtection:DeletionProtection,RunTag:UserPoolTags.RunTag}' \
-    --output table
-  aws cognito-idp describe-user-pool-domain \
-    --region "$REGION" \
-    --domain "$USER_POOL_DOMAIN_PREFIX" \
-    --query 'DomainDescription.{Status:Status,UserPoolId:UserPoolId}' \
-    --output table
-else
-  echo 'USER_POOL_ID is empty. Continue to the candidate listing and guarded recovery below; do not describe or delete an empty ID.'
+if [[ "$POOL_NAME" != "udemy5-s04-l04-$TAG" || "$USER_POOL_DOMAIN_PREFIX" != "u5s04-$TAG" ]]; then
+  echo 'Pool名またはdomainの接頭辞が今回のTAGと一致しません。状態ファイルを残して停止します。'
+  exit 1
 fi
+if [[ -n "$USER_POOL_ID" && ! "$USER_POOL_ID" =~ ^${REGION}_[[:alnum:]]+$ ]]; then echo 'State Pool ID does not match its recorded region.'; exit 1; fi
+printf 'Pool ID=%s  Pool名=%s  domainの接頭辞=%s\n' "${USER_POOL_ID:-未保存}" "$POOL_NAME" "$USER_POOL_DOMAIN_PREFIX"
 ```
 
-Pool ID・名前・RunTag・regionが状態ファイルと一致しない、domainの所有Pool IDが異なる、または参照でAccessDeniedなどが返った場合は削除しません。作成応答を受け取る前に中断して状態ファイルにPool IDがない場合は、次でPool名を照合してください。AWS CLIは既定でNextTokenを使って全ページを取得するため、`--no-paginate`を追加しないでください。途中ページから手動で確認する場合は、応答のNextTokenをCLIの`--starting-token`へ渡して続きも取得します。一意な候補IDごとにDescribeUserPoolを実行し、`Id`、期待するPool名、作成時の`RunTag`を照合します。名前だけで削除対象を決めず、IDとタグが今回の`POOL_NAME` / `TAG`に一致するまで削除しません。同じ名前候補が複数ある、タグが不一致、所有者が不明などの場合は停止します。
+表示されたアカウントとロールが実習時と同じで、今回の状態ファイルを選んだことを確認します。確認できない場合は、ファイルを残して停止します。
+
+- **User Poolの削除を送信した後**（応答を受け取れなかった場合も含む）は、表示されたPool IDが削除直前に確認したIDと一致する場合だけ、[残存確認](#残存確認)へ進みます。この下の照合や削除は飛ばします。IDが未保存、または一致を確認できない場合は停止します。
+- **User Poolの削除をまだ送信していない場合**は、次の「削除前の照合」に進みます。認証domainだけを外した場合もこちらです。
+- どこまで操作したか分からない場合は、状態ファイルを残して停止し、学習環境の管理者に相談してください。
+
+### 削除前の照合
+
+Pool IDが表示された場合は、次のブロックで実際の設定を確認します。「未保存」と表示された場合だけ、このブロックを飛ばして[作成途中でPool IDが未保存の場合](#作成途中でpool-idが未保存の場合)へ進みます。
+
+```bash
+if [[ -z "$USER_POOL_ID" ]]; then echo 'IDが未保存です。IDを復旧する手順を確認してください。'; exit 1; fi
+aws cognito-idp describe-user-pool \
+  --region "$REGION" \
+  --user-pool-id "$USER_POOL_ID" \
+  --query 'UserPool.{Id:Id,Name:Name,Tier:UserPoolTier,DeletionProtection:DeletionProtection,RunTag:UserPoolTags.RunTag}' \
+  --output table
+aws cognito-idp describe-user-pool-domain \
+  --region "$REGION" \
+  --domain "$USER_POOL_DOMAIN_PREFIX" \
+  --query 'DomainDescription.{Status:Status,UserPoolId:UserPoolId}' \
+  --output table
+```
+
+Pool ID・名前・RunTag・リージョンが状態ファイルと一致しない場合、domainの所有Pool IDが異なる場合、照会に失敗した場合は削除せず停止します。対象が一致し、domainがこのPoolのものか未登録なら、[認証domainを外して専用Poolを削除](#認証domainを外して専用poolを削除)へ進みます。
+
+### 作成途中でPool IDが未保存の場合
+
+作成応答を受け取る前に中断し、IDが未保存のときだけ実行します。候補がない場合や複数ある場合はIDを入力せず、Ctrl+Cで中止します。
+
+AWS CLIは既定でNextTokenを使って全ページを取得するため、`--no-paginate`を追加しないでください。途中ページから手動で確認する場合は、応答のNextTokenをCLIの`--starting-token`へ渡して続きも取得します。候補が1件のときは、DescribeUserPoolで`Id`、期待するPool名、作成時の`RunTag`を照合します。名前だけで削除対象を決めず、IDとタグが今回の`POOL_NAME` / `TAG`に一致するまで削除しません。タグが一致しない場合や所有者が不明な場合は停止します。
 
 ```bash
 aws cognito-idp list-user-pools \
@@ -737,9 +758,10 @@ aws cognito-idp delete-user-pool \
 
 ### 残存確認
 
-削除コマンドの応答だけで完了とはしません。User Poolの照会が成功した場合は残存しています。照会が失敗しても、`ResourceNotFoundException`だけを「Poolが見つからない」と解釈し、AccessDenied、通信エラー、別のエラーは未確認として扱います。domainも `DescribeUserPoolDomain` で所有Poolが返らないことを確認します。エラーが残る場合は状態ファイルを消さず、結果を「未確認」と記録します。
+削除コマンドの応答だけで完了とはしません。User Poolの照会が成功した場合は残存しています。照会が失敗しても、`ResourceNotFoundException`だけを「Poolが見つからない」と解釈し、AccessDenied、通信エラー、別のエラーは未確認として扱います。domainも `DescribeUserPoolDomain` で所有Poolが返らないことを確認します。Poolやdomainが残っている場合、または照会ができず結果が「未確認」の場合は、削除を再送せず、状態ファイルを残して学習環境の管理者に相談します。
 
 ```bash
+if [[ -z "$USER_POOL_ID" ]]; then echo 'IDが未保存です。状態ファイルを残して停止します。'; exit 1; fi
 set +e
 POOL_AFTER_DELETE="$(aws cognito-idp describe-user-pool \
   --region "$REGION" \
@@ -749,7 +771,7 @@ POOL_AFTER_DELETE="$(aws cognito-idp describe-user-pool \
 POOL_STATUS=$?
 set -e
 if [[ "$POOL_STATUS" -eq 0 ]]; then
-  echo 'User Poolが残っています。状態ファイルを残し、削除結果を確認してください。'
+  echo 'User Poolが残っています。削除を再送せず、状態ファイルを残して学習環境の管理者に相談してください。'
   exit 1
 elif [[ "$POOL_AFTER_DELETE" == *'ResourceNotFoundException'* ]]; then
   echo '対象User PoolのResourceNotFoundExceptionを確認しました。'
@@ -782,7 +804,7 @@ unset DOMAIN_AFTER_DELETE
 echo '対象Poolとprefix domainの残存なしを確認しました。'
 ```
 
-CloudShellのホームに残した状態ファイルにsecret/tokenが含まれていないことを確認後、そのファイルを削除します。作成した自分のCloudShell sessionを閉じます。他のterminal/sessionは閉じません。
+「対象Poolとprefix domainの残存なしを確認しました。」と表示された場合だけ、次のブロックで作業用の一時ディレクトリと、ホームまたは一時保存先にある今回の状態ファイルを削除します。先に状態ファイルにシークレットやトークンが含まれていないことを確認してください。削除が終わったら、自分が実習用に開いたCloudShellのセッションだけを閉じます。
 
 ```bash
 unset CLIENT_SECRET JOB_CLIENT_RESULT
