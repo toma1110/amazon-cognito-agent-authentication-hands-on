@@ -45,7 +45,30 @@ stat -c '%a %u %n' -- "$UDEMY5_STATE_DIR"
 1. AWS IAM Identity Centerの既存セッションで指定された学習アカウントへログインし、ログイン済みコンソールから東京リージョンのCloudShell Bashを開きます。アクセスキー、`aws configure`、`aws sso login` は使いません。
 2. account/roleの確認は画面上で行い、番号やARNをREADME、履歴、チャットへ貼りません。コマンドを実行する場合も、値を記録せず、指定アカウントと一致するかだけ確認します。
 3. この手順はAWS CLI v2.42.0で確認しています。下の確認でCLIが `--issuer-configuration` を扱えることを確かめます。項目が見つからない場合はリソースを作成せず、AWS公式更新手順に従ってCLIを更新してからCloudShellを開き直します。User Poolの `IssuerConfiguration.Type` とDiscoveryのissuer/JWKSを照会できる権限も必要です。権限不足なら追加権限を自分で広げず、権限セット管理者へ確認します。
-4. 第33講の「補足（実習前）」で取得した3ファイルがあるディレクトリで、以下のコマンドを実行します。すでに取得した方は再ダウンロード不要です。
+4. 下のブロックで、CloudShellの `/tmp` に専用のディレクトリを作り、固定版の3ファイルを取得します。取得後の確認と演習コマンドは、そのディレクトリで実行します。CloudShellのホームは容量が限られるため、venvと実行時の一時ファイルは引き続き `/tmp` に置きます。
+
+#### 固定版の演習ファイルを取得する
+
+次のブロックは、演習手順を更新した固定版から、手順書、プログラム、ライブラリ一覧を取得します。すでにこの版の3ファイルを取得した方は、取得先でCLIの確認へ進んでください。取得に失敗したときは演習へ進まず、このブロックだけをもう一度実行してください。失敗してもCloudShellのセッションは終了しません。
+
+```bash
+get_udemy5_s06_materials() {
+  local materials_dir base_url
+  materials_dir="$(mktemp -d /tmp/udemy5-s06-materials-XXXXXX)" || { echo '一時ディレクトリを作成できません。'; return 1; }
+  chmod 700 "$materials_dir" || { echo '一時ディレクトリを保護できません。'; return 1; }
+  base_url='https://raw.githubusercontent.com/toma1110/amazon-cognito-agent-authentication-hands-on/481aaced3d4c2d0628513d22f979c0b9ac6a69de/sections/s06/l05'
+  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/README.md" --output "$materials_dir/README.md" || { echo 'README.mdを取得できません。'; return 1; }
+  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/exercise.py" --output "$materials_dir/exercise.py" || { echo 'exercise.pyを取得できません。'; return 1; }
+  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/requirements.txt" --output "$materials_dir/requirements.txt" || { echo 'requirements.txtを取得できません。'; return 1; }
+  cd -- "$materials_dir" || { echo '取得先へ移動できません。'; return 1; }
+}
+if get_udemy5_s06_materials; then
+  printf '固定版の3ファイルを取得しました: %s\n' "$PWD"
+else
+  echo '演習を開始せず、この取得ブロックだけを再実行してください。CloudShellのセッションはそのまま使えます。'
+fi
+unset -f get_udemy5_s06_materials
+```
 
 まずCloudShellでCLIの確認をします。
 
