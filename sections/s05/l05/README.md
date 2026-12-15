@@ -242,78 +242,178 @@ token交換に失敗した場合、アプリには一般化したエラーだけ
 
 ## 3. 停止と後片付け
 
-作業後はCtrl+CでローカルPython serverを停止し、端末を閉じます。同じCloudShell sessionで、削除前にリージョン、Pool ID、Pool名、RunTag、Client ID、username、domain ownerを照合します。値が異なるかDescribeが失敗した場合は停止して調べ、他人のresourceを削除しません。
+PCで起動したPythonサーバーは、起動した端末でCtrl+Cを押して止めます。以下は実習に使った東京リージョンのCloudShellで行います。Bashを開き直した場合は、先に[中断後の再開](#中断後の再開)で状態を読み戻してください。
+
+### 片付けの開始位置を決める
+
+次のブロックで、実習時のアカウントとロール、今回のPool ID・名前・実行タグを確認します。違う場合や、今回の対象だと判断できない場合は、状態ファイルを残して停止してください。アカウント番号とARNは記録しません。
 
 ```bash
+set -euo pipefail
+set +x
+unset CLEANUP_STEP VERIFIED_GONE CHECKED_USER
+aws sts get-caller-identity --query '{Account:Account,Arn:Arn}' --output table
 [[ "$REGION" == ap-northeast-1 && "$POOL_NAME" == "udemy5-s05-l05-$TAG" && "$PREFIX" == "u5s05-$TAG" && "$USER_NAME" == "learner-$TAG" && "$POOL_ID" =~ ^ap-northeast-1_[A-Za-z0-9]+$ ]] || { echo 'RunTagまたは対象形式が違います。停止してください。'; exit 1; }
+[[ -n "$CLIENT_ID" && "$USER_CREATED" == 1 ]] || { echo '作成状況が不明です。状態ファイルを残して停止します。'; exit 1; }
+printf 'Pool ID=%s  Pool名=%s  RunTag=%s\n' "$POOL_ID" "$POOL_NAME" "$TAG"
+```
+
+**最後に送った削除要求**を次の表で選びます。応答を待つ間に中断した場合も、送った要求を選びます。送ったかどうか分からない場合は推測せず、状態ファイルを残して学習環境の管理者に相談してください。
+
+| 状況 | 入力する英単語 | 入力後の進み先 |
+| --- | --- | --- |
+| 初めて片付ける。まだ削除を送っていない | `none` | 削除前の照合 |
+| ドメインの削除まで送った | `domain` | 削除前の照合。ドメインは照会だけ |
+| 演習用ユーザーの削除まで送った | `user` | 削除前の照合。ドメインとユーザーは照会だけ |
+| Poolの削除まで送った | `pool` | [削除後の残存確認](#削除後の残存確認)だけ |
+
+表示されたPool IDが実習時のIDと一致した場合だけ、次のブロックをまとめて貼り付け、入力を促されたら表の英単語を一つ入力してください。
+
+```bash
+{
+  read -r -p '最後に削除を送った対象（none / domain / user / pool）: ' CLEANUP_STEP
+  case "$CLEANUP_STEP" in
+    none|domain|user) echo '削除前の照合へ進んでください。' ;;
+    pool) echo '削除手順は飛ばし、削除後の残存確認へ進んでください。' ;;
+    *) echo '状態ファイルを残して停止します。'; exit 1 ;;
+  esac
+}
+```
+
+### 削除前の照合
+
+`none`・`domain`・`user` の場合だけ実行します。Pool ID・名前・実行タグ・削除保護と、App Client、演習用ユーザーを確認します。ユーザーの削除を送った場合だけ、対象の利用者が見つからないことを確認します。権限や通信のエラーが出た場合は、状態ファイルを残して停止します。
+
+```bash
+unset CHECKED_USER
+case "$CLEANUP_STEP" in none|domain|user) ;; *) echo '削除操作をせず停止します。'; exit 1 ;; esac
+check_pool() {
 POOL_JSON="$(aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,Name:Name,RunTag:UserPoolTags.RunTag,Protection:DeletionProtection}' --output json)"
 python3 - "$POOL_JSON" "$POOL_ID" "$POOL_NAME" "$TAG" <<'PY'
 import json,sys
 p=json.loads(sys.argv[1])
-assert p.get('Id')==sys.argv[2] and p.get('Name')==sys.argv[3] and p.get('RunTag')==sys.argv[4] and p.get('Protection')=='INACTIVE'
+if (p.get('Id'),p.get('Name'),p.get('RunTag'),p.get('Protection'))!=(*sys.argv[2:],'INACTIVE'):
+    raise SystemExit('Poolの対象または削除保護が一致しません。停止します。')
 print('削除対象PoolのID・名前・RunTag・DeletionProtectionを照合しました。')
 PY
 unset POOL_JSON
+}
+check_pool
 aws cognito-idp describe-user-pool-client --region "$REGION" --user-pool-id "$POOL_ID" --client-id "$CLIENT_ID" --query 'UserPoolClient.{ClientId:ClientId,Name:ClientName,HasSecret:ClientSecret!=`null`,Callbacks:CallbackURLs,Scopes:AllowedOAuthScopes,Flows:AllowedOAuthFlows}' --output table
-if [[ "$USER_CREATED" == 1 ]]; then aws cognito-idp admin-get-user --region "$REGION" --user-pool-id "$POOL_ID" --username "$USER_NAME" --query '{Username:Username,Enabled:Enabled}' --output table; fi
+if USER_INFO="$(aws cognito-idp admin-get-user --region "$REGION" --user-pool-id "$POOL_ID" --username "$USER_NAME" --query '{Username:Username,Enabled:Enabled}' --output table 2>&1)"; then
+  [[ "$CLEANUP_STEP" != user ]] || { echo '利用者が残っています。削除を再送せず停止します。'; exit 1; }
+  printf '%s\n' "$USER_INFO"
+elif [[ "$CLEANUP_STEP" != user || "$USER_INFO" != *"(UserNotFoundException)"* ]]; then
+  echo '利用者の状態を確認できません。状態ファイルを残して停止します。'
+  exit 1
+else
+  echo '対象の演習用ユーザーが見つからないことを確認しました。'
+fi
+unset USER_INFO
 aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --query 'DomainDescription.{UserPoolId:UserPoolId,Status:Status}' --output table
+CHECKED_USER="$POOL_ID:$USER_NAME:$CLEANUP_STEP"
 ```
 
-以下はRunTagで特定した専用Poolだけが対象です。削除直前に表示値を確認します。所有するprefix domainを先に切り離し、消失を待ってから利用者とPoolを削除します（Pool削除でApp ClientとResource Serverも削除されます）。domainが`DELETING`の間は要求を再送しません。
+表示されたClient IDと、ユーザーが残っている場合はそのユーザー名も、今回のものと照合します。ドメインの所有者が別のPoolなら停止します。照合できたら次に進んでください。
+
+### ドメインを外す
+
+次のブロックをまとめて実行します。`none` で、ドメインが今回のPoolに属し `ACTIVE` の場合だけ削除を送ります。`domain` または `user` で再開した場合も、このブロックを実行してください。削除要求は送らず、現在の状態を表示します。削除中に要求を送り直しません。
 
 ```bash
-[[ "$REGION" == ap-northeast-1 && "$POOL_NAME" == "udemy5-s05-l05-$TAG" ]] || { echo '対象が一致しません。停止してください。'; exit 1; }
-DOMAIN_OWNER="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --query 'DomainDescription.UserPoolId' --output text)"
-[[ "$DOMAIN_OWNER" == "$POOL_ID" ]] || { echo 'Domain ownerが一致しません。停止してください。'; exit 1; }
-aws cognito-idp delete-user-pool-domain --region "$REGION" --user-pool-id "$POOL_ID" --domain "$PREFIX"
+check_domain() {
+  local domain_json
+  domain_json="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --output json)"
+  python3 - "$domain_json" "$POOL_ID" "$1" <<'PY'
+import json,sys
+d=json.loads(sys.argv[1]).get('DomainDescription')
+if not isinstance(d,dict): raise SystemExit('ドメインの状態を確認できません。停止します。')
+if sys.argv[3]=="active":
+    if d.get("UserPoolId")!=sys.argv[2] or d.get("Status")!="ACTIVE":
+        raise SystemExit("今回のPoolの有効なドメインと確認できません。削除せず停止します。")
+elif d!={}:
+    raise SystemExit("ドメインの消失を確認できません。削除を再送せず、状態ファイルを残して停止します。")
+PY
+}
+[[ "${CHECKED_USER:-}" == "$POOL_ID:$USER_NAME:$CLEANUP_STEP" ]] || { echo '削除前の照合が必要です。'; exit 1; }
+case "$CLEANUP_STEP" in
+  none)
+    check_pool
+    check_domain active
+    CLEANUP_STEP=domain
+    aws cognito-idp delete-user-pool-domain --region "$REGION" --user-pool-id "$POOL_ID" --domain "$PREFIX"
+    CHECKED_USER="$POOL_ID:$USER_NAME:domain"
+    ;;
+  domain|user) ;;
+  *) exit 1 ;;
+esac
 aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --output json
 ```
 
-`describe-user-pool-domain`を再照会し、ownerが空になるまで待ちます。`DELETING`中はdelete要求を再送しません。ownerが別Pool IDなら停止します。その後Pool identityを再確認し、架空利用者1人と専用Poolを削除します。
+`DELETING` の間は、次の照会だけを繰り返します。`DomainDescription` が空のオブジェクト（`{}`）になったら次へ進みます。削除を送った後も `ACTIVE` と表示される場合、別の所有者が表示された場合、状態が分からない場合は、再送せずに状態ファイルを残し、学習環境の管理者に相談します。
 
 ```bash
-aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,Name:Name,RunTag:UserPoolTags.RunTag,Protection:DeletionProtection}' --output table
-POOL_JSON="$(aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --query 'UserPool.{Id:Id,Name:Name,RunTag:UserPoolTags.RunTag,Protection:DeletionProtection}' --output json)"
-python3 - "$POOL_JSON" "$POOL_ID" "$POOL_NAME" "$TAG" <<'PY'
-import json,sys
-p=json.loads(sys.argv[1])
-assert p.get('Id')==sys.argv[2] and p.get('Name')==sys.argv[3] and p.get('RunTag')==sys.argv[4] and p.get('Protection')=='INACTIVE'
-PY
-unset POOL_JSON
-DOMAIN_JSON="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --output json)"
-DOMAIN_OWNER="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("DomainDescription",{}).get("UserPoolId") or "")' <<<"$DOMAIN_JSON")"
-unset DOMAIN_JSON
-[[ -z "$DOMAIN_OWNER" ]] || { echo 'domainがまだ残っています。停止してください。'; exit 1; }
-if [[ "$USER_CREATED" == 1 ]]; then aws cognito-idp admin-delete-user --region "$REGION" --user-pool-id "$POOL_ID" --username "$USER_NAME"; fi
-aws cognito-idp delete-user-pool --region "$REGION" --user-pool-id "$POOL_ID"
-unset DOMAIN_OWNER
+aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --output json
 ```
 
-削除後はPoolが`ResourceNotFoundException`になり、domain ownerが空であることを確認します。権限または通信エラーは**未確認**であり、削除の証拠ではありません。region、resource名/ID、3つのHTTP結果、料金見積区分、cleanup結果、残課題だけを記録します。password、code、token、account ID、ARNは記録しません。確認後、`$STATE_FILE`にsecretがないことを確かめてから削除し、自分で開いたCloudShell sessionを閉じます。
+### 演習用ユーザーとPoolを片付ける
+
+直前にPoolとドメインを再照合します。`user` で再開した場合は、上で利用者の不在を確認済みなのでPoolだけを削除します。専用Poolを削除すると、その中のApp ClientとResource Serverも削除されます。
 
 ```bash
+[[ "${CHECKED_USER:-}" == "$POOL_ID:$USER_NAME:$CLEANUP_STEP" ]] || { echo '削除前の照合が必要です。'; exit 1; }
+case "$CLEANUP_STEP" in domain|user) ;; *) exit 1 ;; esac
+check_pool
+check_domain absent
+if [[ "$CLEANUP_STEP" == domain ]]; then
+  CLEANUP_STEP=user
+  aws cognito-idp admin-delete-user --region "$REGION" --user-pool-id "$POOL_ID" --username "$USER_NAME"
+fi
+CLEANUP_STEP=pool
+aws cognito-idp delete-user-pool --region "$REGION" --user-pool-id "$POOL_ID"
+```
+
+### 削除後の残存確認
+
+Poolの削除を送った後はここから確認します。Poolが残っている、ドメインが空でない、または照会に失敗した場合は、削除を再送せず、状態ファイルを残して学習環境の管理者に相談します。Poolの照会で `ResourceNotFoundException` が返った場合だけ、対象のPoolが見つからなかったと判断します。
+
+```bash
+[[ "${CLEANUP_STEP:-}" == pool && "$REGION" == ap-northeast-1 && "$POOL_ID" =~ ^ap-northeast-1_[A-Za-z0-9]+$ && "$PREFIX" == "u5s05-$TAG" ]] || { echo '対象と開始位置を確認してください。'; exit 1; }
+unset VERIFIED_GONE
 set +e
 POOL_AFTER="$(aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$POOL_ID" --output json 2>&1)"
 POOL_STATUS=$?
 set -e
-if [[ "$POOL_STATUS" -eq 0 ]]; then echo 'Poolが残っています。状態fileを残します。'; exit 1
-elif [[ "$POOL_AFTER" == *ResourceNotFoundException* ]]; then echo '対象PoolのResourceNotFoundExceptionを確認しました。'
-else echo 'Pool削除は未確認です。状態fileを残してください。'; exit 1; fi
+if [[ "$POOL_STATUS" -eq 0 ]]; then echo 'Poolが残っています。状態ファイルを残します。'; exit 1
+elif [[ "$POOL_AFTER" == *"(ResourceNotFoundException)"* ]]; then echo '対象PoolのResourceNotFoundExceptionを確認しました。'
+else echo 'Pool削除は未確認です。状態ファイルを残してください。'; exit 1; fi
 unset POOL_AFTER
 DOMAIN_JSON="$(aws cognito-idp describe-user-pool-domain --region "$REGION" --domain "$PREFIX" --output json)"
-DOMAIN_OWNER="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("DomainDescription",{}).get("UserPoolId") or "")' <<<"$DOMAIN_JSON")"
+python3 - "$DOMAIN_JSON" <<'PY'
+import json,sys
+if json.loads(sys.argv[1]).get("DomainDescription")!={}:
+    raise SystemExit("ドメインの消失は未確認です。状態ファイルを残してください。")
+PY
 unset DOMAIN_JSON
-[[ -z "$DOMAIN_OWNER" ]] || { echo 'domain ownerが残っています。状態fileを残してください。'; exit 1; }
-unset DOMAIN_OWNER
+VERIFIED_GONE="$POOL_ID"
+echo '今回のPoolとドメインの残存なしを確認しました。'
 ```
 
+「今回のPoolとドメインの残存なしを確認しました」と表示された場合だけ、次のブロックで状態ファイルを削除します。リージョン、リソース名とID、3つのHTTP結果、料金の見積区分、片付けの結果と残課題だけを記録します。パスワード、認可コード、トークン、アカウント番号、ARNは記録しません。削除後は自分で開いたCloudShellセッションを閉じます。
+
 ```bash
-if grep -Eq 'PASSWORD|SECRET|TOKEN|CODE' "$STATE_FILE"; then echo '状態fileに想定外の秘匿項目があります。値を表示せずに調べてください。'; exit 1; fi
+[[ -n "${VERIFIED_GONE:-}" && "$VERIFIED_GONE" == "$POOL_ID" && "$STATE_FILE" == "$STATE_DIR_REAL/udemy5-s05-l05-$TAG.env" ]] || { echo '残存確認が必要です。状態ファイルを残して停止します。'; exit 1; }
+if grep -Eq 'PASSWORD|SECRET|TOKEN|CODE' "$STATE_FILE"; then echo '状態ファイルに想定外の秘匿項目があります。値を表示せずに調べてください。'; exit 1; fi
 STATE_FILE_REAL="$(realpath -e -- "$STATE_FILE")"
 if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then
   if [[ "$STATE_DIR_REAL" != /tmp/udemy5-state-s05-l05-* || "$(stat -c %u -- "$STATE_DIR_REAL")" != "$(id -u)" || "$(stat -c %a -- "$STATE_DIR_REAL")" != 700 ]]; then echo '一時状態保存先を確認できません。残したまま停止します。'; exit 1; fi
+  python3 - "$STATE_DIR_REAL" "$STATE_FILE_REAL" <<'PY'
+import os,sys
+if os.listdir(sys.argv[1])!=[os.path.basename(sys.argv[2])]:
+    raise SystemExit('一時保存先に別のファイルがあります。何も消さず、学習環境の管理者に相談してください。')
+PY
 fi
-if [[ "$(dirname -- "$STATE_FILE_REAL")" != "$STATE_DIR_REAL" || -L "$STATE_FILE" || "$(stat -c %u -- "$STATE_FILE_REAL")" != "$(id -u)" || "$(stat -c %a -- "$STATE_FILE_REAL")" != 600 ]]; then echo '状態fileのpath、owner、modeが一致しません。削除せず停止します。'; exit 1; fi
+if [[ "$(dirname -- "$STATE_FILE_REAL")" != "$STATE_DIR_REAL" || -L "$STATE_FILE" || "$(stat -c %u -- "$STATE_FILE_REAL")" != "$(id -u)" || "$(stat -c %a -- "$STATE_FILE_REAL")" != 600 ]]; then echo '状態ファイルのpath、owner、modeが一致しません。削除せず停止します。'; exit 1; fi
 rm -- "$STATE_FILE_REAL"
 if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then rmdir -- "$STATE_DIR_REAL"; fi
 ```
@@ -346,27 +446,27 @@ if [[ "$STATE_DIR_REAL" != "$STATE_DIR" || -L "$STATE_DIR" || "$(stat -c %u -- "
 if [[ -n "${UDEMY5_STATE_DIR:-}" ]]; then [[ "$STATE_DIR_REAL" =~ ^/tmp/udemy5-state-s05-l05-[[:alnum:]]{6}$ && "$(stat -c %a -- "$STATE_DIR_REAL")" == 700 ]] || { echo '一時状態保存先を確認できません。停止します。'; exit 1; }; else [[ "$STATE_DIR_REAL" == "$(realpath -e -- "$HOME")" ]] || { echo 'home pathが一致しません。停止します。'; exit 1; }; fi
 shopt -s nullglob
 EXISTING_STATE=("$STATE_DIR_REAL"/udemy5-s05-l05-*.env)
-if ((${#EXISTING_STATE[@]} != 1)); then echo '状態fileが1つではありません。停止してください。'; exit 1; fi
+if ((${#EXISTING_STATE[@]} != 1)); then echo '状態ファイルが1つではありません。停止してください。'; exit 1; fi
 STATE_FILE="${EXISTING_STATE[0]}"
 STATE_VALUES="$(python3 - "$STATE_FILE" "$STATE_DIR_REAL" <<'PY'
 import os,re,stat,sys
 p=sys.argv[1]; state_dir=os.path.realpath(sys.argv[2]); st=os.lstat(p)
-if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode)!=0o600 or st.st_uid!=os.geteuid(): raise SystemExit('安全でない状態fileです。')
+if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode)!=0o600 or st.st_uid!=os.geteuid(): raise SystemExit('安全でない状態ファイルです。')
 expected_old={'REGION','TAG','POOL_NAME','PREFIX','USER_NAME','POOL_ID','CLIENT_ID','USER_CREATED'}
 expected_new=expected_old|{'STATE_DIR'}
 rows={}
 for line in open(p,encoding='ascii'):
  m=re.fullmatch(r"([A-Z_]+)='([A-Za-z0-9._/-]*)'\n?",line)
- if not m or m.group(1) in rows or (m.group(1)!='STATE_DIR' and '/' in m.group(2)): raise SystemExit('状態file形式が不正です。')
+ if not m or m.group(1) in rows or (m.group(1)!='STATE_DIR' and '/' in m.group(2)): raise SystemExit('状態ファイル形式が不正です。')
  rows[m.group(1)]=m.group(2)
-if set(rows) not in (expected_old,expected_new): raise SystemExit('状態fileのkey集合が一致しません。')
+if set(rows) not in (expected_old,expected_new): raise SystemExit('状態ファイルのkey集合が一致しません。')
 t=rows['TAG']; pool=re.fullmatch(r'ap-northeast-1_[A-Za-z0-9]+',rows['POOL_ID'])
 if (rows['REGION']!='ap-northeast-1' or not re.fullmatch(r'\d{14}-\d{1,5}',t)
  or rows['POOL_NAME']!='udemy5-s05-l05-'+t or rows['PREFIX']!='u5s05-'+t
  or rows['USER_NAME']!='learner-'+t or rows['USER_CREATED'] not in {'0','1'}
  or (rows['POOL_ID'] and not pool) or (rows['CLIENT_ID'] and (not rows['POOL_ID'] or not re.fullmatch(r'[A-Za-z0-9]+',rows['CLIENT_ID'])))):
- raise SystemExit('状態fileの値がS05対象と一致しません。')
-if os.path.realpath(os.path.dirname(p))!=state_dir or rows.get('STATE_DIR',state_dir)!=state_dir or os.path.basename(p)!='udemy5-s05-l05-'+t+'.env': raise SystemExit('状態file名または保存先が一致しません。')
+ raise SystemExit('状態ファイルの値がS05対象と一致しません。')
+if os.path.realpath(os.path.dirname(p))!=state_dir or rows.get('STATE_DIR',state_dir)!=state_dir or os.path.basename(p)!='udemy5-s05-l05-'+t+'.env': raise SystemExit('状態ファイル名または保存先が一致しません。')
 if set(rows)==expected_old and state_dir!=os.path.realpath(os.path.expanduser('~')): raise SystemExit('旧形式のstateはCloudShell homeだけで復旧できます。')
 rows.setdefault('STATE_DIR',state_dir)
 for k in ('REGION','TAG','STATE_DIR','POOL_NAME','PREFIX','USER_NAME','POOL_ID','CLIENT_ID','USER_CREATED'): print(k+'='+rows[k])
@@ -375,9 +475,19 @@ PY
 while IFS='=' read -r key value; do case "$key" in REGION) REGION="$value";; TAG) TAG="$value";; STATE_DIR) [[ "$value" == "$STATE_DIR_REAL" ]] || { echo 'State directory mismatch.'; exit 1; };; POOL_NAME) POOL_NAME="$value";; PREFIX) PREFIX="$value";; USER_NAME) USER_NAME="$value";; POOL_ID) POOL_ID="$value";; CLIENT_ID) CLIENT_ID="$value";; USER_CREATED) USER_CREATED="$value";; *) echo 'Unexpected state key; stop.'; exit 1;; esac; done <<<"$STATE_VALUES"
 unset STATE_VALUES
 save_state() { STATE_TMP="$(mktemp "$STATE_DIR_REAL/.udemy5-s05-state-${TAG}.XXXXXX")" || return 1; if ! printf "REGION='%s'\nTAG='%s'\nSTATE_DIR='%s'\nPOOL_NAME='%s'\nPREFIX='%s'\nUSER_NAME='%s'\nPOOL_ID='%s'\nCLIENT_ID='%s'\nUSER_CREATED='%s'\n" "$REGION" "$TAG" "$STATE_DIR_REAL" "$POOL_NAME" "$PREFIX" "$USER_NAME" "$POOL_ID" "$CLIENT_ID" "$USER_CREATED" >"$STATE_TMP"; then rm -f -- "$STATE_TMP"; return 1; fi; chmod 600 "$STATE_TMP"; if ! mv -f -- "$STATE_TMP" "$STATE_FILE"; then rm -f -- "$STATE_TMP"; return 1; fi; }
+aws sts get-caller-identity --query '{Account:Account,Arn:Arn}' --output table
+printf '保存したPool ID=%s  Pool名=%s  RunTag=%s\n' "${POOL_ID:-未保存}" "$POOL_NAME" "$TAG"
+```
+
+実習時のアカウントとロール、今回の実行タグを照合します。一致しない場合や操作した範囲が分からない場合は、状態ファイルを残して停止してください。
+
+- **すでに削除を始めた場合**は、ここで復元を終えます。保存したPool IDが実習時のIDと一致する場合だけ、[片付けの開始位置を決める](#片付けの開始位置を決める)へ進みます。IDが未保存の場合は削除や再作成をせず、学習環境の管理者に相談します。
+- **まだ削除を始めていない場合**は、下のブロックで既存のPoolとドメインを照合します。Pool IDが「未保存」のときは、名前が一致する候補が1件の場合だけそのIDを入力します。実行タグは続く照会で確認します。候補が複数の場合はCtrl+Cで停止してください。
+
+```bash
 if [[ -z "$POOL_ID" ]]; then
   aws cognito-idp list-user-pools --region "$REGION" --max-results 60 --query "UserPools[?Name=='$POOL_NAME'].[Id,Name]" --output table
-  read -r -p '表示候補のうちRunTagも一致したPool IDを入力。候補なしなら空欄: ' CANDIDATE_POOL_ID
+  read -r -p '候補が1件の場合はそのPool IDを入力。候補なしなら空欄: ' CANDIDATE_POOL_ID
   if [[ -z "$CANDIDATE_POOL_ID" ]]; then echo 'Pool作成の有無を未確認です。新規作成・削除せず、ListUserPoolsを再確認してください。'; exit 1; fi
   if [[ ! "$CANDIDATE_POOL_ID" =~ ^ap-northeast-1_[A-Za-z0-9]+$ ]]; then echo 'Pool ID形式が違います。停止してください。'; exit 1; fi
   POOL_JSON="$(aws cognito-idp describe-user-pool --region "$REGION" --user-pool-id "$CANDIDATE_POOL_ID" --query 'UserPool.{Id:Id,Name:Name,RunTag:UserPoolTags.RunTag}' --output json)"
@@ -414,7 +524,7 @@ fi
 
 Client IDが空の場合は推測で補わず、Clientや利用者を作り直したり削除したりしないでください。状態ファイルを残したまま、学習環境の管理者に既存の設定を確認します。Poolとdomainの確認が成功した後は、目的に応じて進めます。
 
-- 後片付けだけをする場合は「3. 停止と後片付け」へ進みます。
+- 後片付けだけをする場合は[片付けの開始位置を決める](#片付けの開始位置を決める)へ進み、`none` を選びます。
 - PCで実習を続ける場合は、上の「CloudShellでUser Poolのissuer設定とprefix domainを確認」ブロックへ戻り、Discovery情報を再確認します。架空利用者の作成済みフラグだけでは、演習用パスワードが`Permanent=True`で確定したことを確認できません。中断前にパスワード確定まで成功したか分からない場合は、PCアプリの起動やログインへ進まず、パスワードの値を共有せず、状態ファイルを残して学習環境の管理者に確認してください。確定済みと分かっている場合に限り、Discovery確認後に表示されるPC用3項目とChrome用ユーザー名を使って再開します。
 
 Discovery確認やPool・domainの確認に失敗した場合も停止し、新しい保存先やUser Poolを作りません。
