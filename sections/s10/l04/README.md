@@ -96,13 +96,13 @@ AWS側の完了と対象の確認が済むまでは、作業フォルダーを�
 - **この手順書の手順2を使った方**　成功時に `CLEANED_WORK_DIR` に今回の `WORK_DIR` が記録されます。値が空だったり、別の場所を指していたりする場合は、書き換えずに停止してください。
 - **以前の第59講の手順でAWS側だけ片付けた方**　同じ端末で、当時の `WORK_DIR` と `SOURCE_DIR` が変わっておらず、そのフォルダーで行った同じ実行の終了コード0・完了行・停止表示なしを確認できる場合に限り、未設定の `CLEANED_WORK_DIR` に元の場所を記録します。この場合だけ `CLEANED_WORK_DIR="$WORK_DIR"` を実行します。どれか一つでも不明なら、状態を保って担当者に確認してください。
 
-次に、[第38講のフォルダーを片付けるコマンド（140〜159行）](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/1e8ef2c00668e02b6b5f5f9bcf8bfc627b587642/sections/s07/l03/README.md#L140-L159)を開き、**`cd /tmp` から最後の `PY` まで**だけを実行します。その上にあるAWSの `cleanup` は実行しません。コマンドは専用フォルダーの場所、名前、所有者、権限、ソースの場所、状態ファイルを確認します。拒否されたら条件を緩めずに停止し、フォルダーを保ってください。今回のフォルダーが削除されたことを確認してから端末を閉じます。
+次に、[第38講のフォルダーを片付けるコマンド（151〜170行）](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/a847005090088ce9c370a4f35860cc05d0b048ad/sections/s07/l03/README.md#L151-L170)を開き、**`cd /tmp` から最後の `PY` まで**だけを実行します。その上にあるAWSの `cleanup` は実行しません。コマンドは専用フォルダーの場所、名前、所有者、権限、ソースの場所、状態ファイルを確認します。拒否されたら条件を緩めずに停止し、フォルダーを保ってください。今回のフォルダーが削除されたことを確認してから端末を閉じます。
 
 state.json、トークン、Secret、アカウント番号、リソースID、ARN、未加工ログは教材や共有記録に貼り付けません。AWSリソースの不在確認と、AWS Billing and Cost Managementでの請求確認は別です。請求額を調べていない場合は「未確認」と記録してください。過去のS09実行でも実請求額は確認していません。利用料金やログ保存料金は実行量・アカウント条件によって変わります。 [Amazon Cognito料金](https://aws.amazon.com/cognito/pricing/) · [Amazon Bedrock AgentCore料金](https://aws.amazon.com/bedrock/agentcore/pricing/)
 
 ## 参照する固定教材と証跡
 
-- [第7章第3講の操作手順（コミット 1e8ef2c）](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/1e8ef2c00668e02b6b5f5f9bcf8bfc627b587642/sections/s07/l03/README.md)。実行コードは `947cbc7ffed6cdd91a3a519fc7db5b33443b12b5` です。
+- [第7章第3講の操作手順（コミット a847005）](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/a847005090088ce9c370a4f35860cc05d0b048ad/sections/s07/l03/README.md)。実行コードは `947cbc7ffed6cdd91a3a519fc7db5b33443b12b5` です。
 - [第9章 README](../../s09/README.md)
 
 第9章の記録では、専用環境のcleanup後に別のAWS API読み戻しを行い、専用RuntimeとDEFAULT、Gatewayとtarget、資格情報プロバイダー、Lambda、IAMロール、S3、Cognito Poolとドメイン、App Client、管理ワークロードIDを確認しました。Runtime・Lambdaロググループは各0件で、一時作業領域も削除済みでした。これは2026年12月8日の特定の専用環境での結果です。第9章の同じ実行ではGateway要求9回、Cognito M2Mトークン要求7回でした。これらは履歴上の実測数であり、次の実行の上限や料金ではありません。AWSの実請求額は未確認です。

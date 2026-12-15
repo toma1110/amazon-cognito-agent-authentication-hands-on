@@ -19,7 +19,7 @@ L04のローカル検査は、CognitoやAgentCoreが誤ったURLを拒否した�
 
 ## 使う固定版と対象範囲
 
-第7章の操作案内は[固定版のS07手順書](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/1e8ef2c00668e02b6b5f5f9bcf8bfc627b587642/sections/s07/l03/README.md)を使います。手順1〜3を進め、手順3の作成成功表示を確認したら止めてください。同じ端末の`WORK_DIR`、`SOURCE_DIR`、`state.json`をS09へ引き継ぎます。S09用の環境では、手順4の`test`と手順5の`cleanup`を実行しません。準備が途中で止まった場合はS09へ進まず、手順書の停止時の案内に従ってください。照合・実行するS07コードは[`947cbc7ffed6cdd91a3a519fc7db5b33443b12b5`](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/tree/947cbc7ffed6cdd91a3a519fc7db5b33443b12b5/sections/s07/l03)に固定します。S07を一度最後まで試して片付け済みなら、その環境を再利用せず、S09用に手順1〜3を新しく行います。
+第7章の操作案内は[固定版のS07手順書](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/blob/a847005090088ce9c370a4f35860cc05d0b048ad/sections/s07/l03/README.md)を使います。手順1〜3を進め、手順3の作成成功表示を確認したら止めてください。同じ端末の`WORK_DIR`、`SOURCE_DIR`、`state.json`をS09へ引き継ぎます。S09用の環境では、手順4の`test`と手順5の`cleanup`を実行しません。準備が途中で止まった場合はS09へ進まず、手順書の停止時の案内に従ってください。照合・実行するS07コードは[`947cbc7ffed6cdd91a3a519fc7db5b33443b12b5`](https://github.com/toma1110/amazon-cognito-agent-authentication-hands-on/tree/947cbc7ffed6cdd91a3a519fc7db5b33443b12b5/sections/s07/l03)に固定します。S07を一度最後まで試して片付け済みなら、その環境を再利用せず、S09用に手順1〜3を新しく行います。
 
 AWSの実行対象は`ap-northeast-1`の専用RunTag付き環境だけです。実行前にAWSコンソールで選んだアカウントとCloudShellのSTSアカウントが一致することを確認し、既存Poolや他の利用者の権限は変更しません。Foundation Modelは使いません。
 
