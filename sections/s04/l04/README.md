@@ -268,25 +268,46 @@ printf 'JOB_CLIENT_ID=%s を状態ファイルへ記録しました。Client Sec
 
 ### 7. 作成値を照合し、再開用の状態を残す
 
-`WEB_CLIENT_ID`と`JOB_CLIENT_ID`が同じ `USER_POOL_ID` に属していることを照合します。各応答には機密のSecretを含めず、名前、Client ID、Secret有無、OAuth flow、callback、Allowed scopesだけを表示します。
+手順6までと同じBashで、作成時の2つのClient IDを表示し、同じ `USER_POOL_ID` を指定してそれぞれの設定を読み戻します。シークレットは有無だけを表示します。
 
 ```bash
+printf 'WEB_CLIENT_ID=%s\nJOB_CLIENT_ID=%s\n' "$WEB_CLIENT_ID" "$JOB_CLIENT_ID"
+
 aws cognito-idp describe-user-pool-client \
   --region "$REGION" \
   --user-pool-id "$USER_POOL_ID" \
   --client-id "$WEB_CLIENT_ID" \
-  --query 'UserPoolClient.{Name:ClientName,ClientId:ClientId,HasSecret:ClientSecret!=`null`,Flows:AllowedOAuthFlows,Scopes:AllowedOAuthScopes,Callbacks:CallbackURLs}' \
+  --query 'UserPoolClient.{Name:ClientName,ClientId:ClientId,HasSecret:ClientSecret!=`null`,OAuthEnabled:AllowedOAuthFlowsUserPoolClient,Flows:AllowedOAuthFlows,Scopes:AllowedOAuthScopes,Callbacks:CallbackURLs,Providers:SupportedIdentityProviders}' \
   --output json
 
 aws cognito-idp describe-user-pool-client \
   --region "$REGION" \
   --user-pool-id "$USER_POOL_ID" \
   --client-id "$JOB_CLIENT_ID" \
-  --query 'UserPoolClient.{Name:ClientName,ClientId:ClientId,HasSecret:ClientSecret!=`null`,Flows:AllowedOAuthFlows,Scopes:AllowedOAuthScopes,AccessTokenValidity:AccessTokenValidity,TokenValidityUnits:TokenValidityUnits}' \
+  --query 'UserPoolClient.{Name:ClientName,ClientId:ClientId,HasSecret:ClientSecret!=`null`,OAuthEnabled:AllowedOAuthFlowsUserPoolClient,Flows:AllowedOAuthFlows,Scopes:AllowedOAuthScopes,AccessTokenValidity:AccessTokenValidity,TokenValidityUnits:TokenValidityUnits}' \
   --output json
 ```
 
-`STATE_FILE`にはresource IDと確認に使うscopeだけが入ります。`ISSUER`、`DISCOVERY_URL`、`JWKS_URI`は、実際のPool issuerとDiscovery応答から後続の検証担当が設定します。prefix domain hostnameをissuerとみなしません。
+**照会に失敗したり、応答がなかったりしたら、ここで止めてください。** 先頭の2行が作成時のIDです。続く2つの応答のうち、1つ目を利用者用、2つ目を無人ジョブ用の列と見比べます。`Scopes` は表示順が違っても構いません。余分な値や不足がないことを確認します。
+
+| 表示項目 | 利用者用 | 無人ジョブ用 |
+| --- | --- | --- |
+| `Name` | `faq-web` | `faq-job` |
+| `ClientId` | 手順5で保存した `WEB_CLIENT_ID` と一致 | 手順6で保存した `JOB_CLIENT_ID` と一致 |
+| `HasSecret` | `false` | `true` |
+| `OAuthEnabled` | `true` | `true` |
+| `Flows` | `code` | `client_credentials` |
+| `Scopes` | `openid`、`email`、`faq/search` | `faq/status.read` |
+| `Callbacks` | `https://app.example.invalid/oauth/callback` | 表示対象外 |
+| `Providers` | `COGNITO` | 表示対象外 |
+| `AccessTokenValidity` | 表示対象外 | `5` |
+| `TokenValidityUnits` の中の `AccessToken` | 表示対象外 | `minutes` |
+
+`Providers` はログインに使える認証元です。利用者用の一覧に `COGNITO` がなければ、手順5でこのUser Poolを認証元に指定したかを確認します。無人ジョブはログイン画面を使いませんが、どちらのクライアントもOAuth 2.0を使うため、`OAuthEnabled` は両方とも `true` です。
+
+**照会できない項目や表と違う値があれば、認可リクエストもトークン要求も送らないでください。** クライアントを作り直さず、[中断後の再開と削除](#中断後の再開と削除)へ進みます。作成時のIDや今回の対象を照合できなければ、削除せずに状態ファイルを残し、学習環境の管理者に相談してください。
+
+`STATE_FILE` には、再開に使うID、スコープ、リージョン、タグ、作業用フォルダーのパスなどを保存しています。シークレットやトークンは保存しません。次の手順ではUser Poolの設定とDiscovery文書から `ISSUER`、`DISCOVERY_URL`、`JWKS_URI` を確かめます。認証ドメインと発行元は別です。
 
 ## OIDC Discoveryと利用者用PKCEの確認
 
