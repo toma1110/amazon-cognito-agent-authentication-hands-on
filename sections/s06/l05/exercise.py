@@ -223,6 +223,11 @@ def main() -> int:
     token = get_access_token(args.token_endpoint, args.client_id, secret)
     secret = ""  # Drop the local reference as soon as the token has been issued.
     claims = verify_access_token(token, issuer, args.jwks_uri, args.client_id)
+    sub_equals_client_id = claims.get("sub") == claims.get("client_id")
+    if not sub_equals_client_id:
+        print("sub_equals_client_id=false")
+        return 1
+
     handler = type("BoundLocalAPI", (LocalAPI,), {"claims": claims})
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     server.daemon_threads = True
@@ -239,7 +244,6 @@ def main() -> int:
         thread.join(timeout=3)
         token = ""
 
-    sub_equals_client_id = claims.get("sub") == claims.get("client_id")
     client_id_matches_configured = claims.get("client_id") == args.client_id
     print(f"token_signature_and_claims_valid=true")
     print(f"sub_equals_client_id={str(sub_equals_client_id).lower()}")

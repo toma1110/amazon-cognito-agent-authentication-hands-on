@@ -45,30 +45,7 @@ stat -c '%a %u %n' -- "$UDEMY5_STATE_DIR"
 1. AWS IAM Identity Centerの既存セッションで指定された学習アカウントへログインし、ログイン済みコンソールから東京リージョンのCloudShell Bashを開きます。アクセスキー、`aws configure`、`aws sso login` は使いません。
 2. account/roleの確認は画面上で行い、番号やARNをREADME、履歴、チャットへ貼りません。コマンドを実行する場合も、値を記録せず、指定アカウントと一致するかだけ確認します。
 3. この手順はAWS CLI v2.42.0で確認しています。下の確認でCLIが `--issuer-configuration` を扱えることを確かめます。項目が見つからない場合はリソースを作成せず、AWS公式更新手順に従ってCLIを更新してからCloudShellを開き直します。User Poolの `IssuerConfiguration.Type` とDiscoveryのissuer/JWKSを照会できる権限も必要です。権限不足なら追加権限を自分で広げず、権限セット管理者へ確認します。
-4. 下のブロックで、CloudShellの `/tmp` に専用のディレクトリを作り、固定版の3ファイルを取得します。取得後の確認と演習コマンドは、そのディレクトリで実行します。CloudShellのホームは容量が限られるため、venvと実行時の一時ファイルは引き続き `/tmp` に置きます。
-
-#### 固定版の演習ファイルを取得する
-
-次のブロックは、演習手順を更新した固定版から、手順書、プログラム、ライブラリ一覧を取得します。すでにこの版の3ファイルを取得した方は、取得先でCLIの確認へ進んでください。取得に失敗したときは演習へ進まず、このブロックだけをもう一度実行してください。失敗してもCloudShellのセッションは終了しません。
-
-```bash
-get_udemy5_s06_materials() {
-  local materials_dir base_url
-  materials_dir="$(mktemp -d /tmp/udemy5-s06-materials-XXXXXX)" || { echo '一時ディレクトリを作成できません。'; return 1; }
-  chmod 700 "$materials_dir" || { echo '一時ディレクトリを保護できません。'; return 1; }
-  base_url='https://raw.githubusercontent.com/toma1110/amazon-cognito-agent-authentication-hands-on/481aaced3d4c2d0628513d22f979c0b9ac6a69de/sections/s06/l05'
-  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/README.md" --output "$materials_dir/README.md" || { echo 'README.mdを取得できません。'; return 1; }
-  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/exercise.py" --output "$materials_dir/exercise.py" || { echo 'exercise.pyを取得できません。'; return 1; }
-  curl -q --fail --show-error --silent --location --proto '=https' --tlsv1.2 --no-netrc "$base_url/requirements.txt" --output "$materials_dir/requirements.txt" || { echo 'requirements.txtを取得できません。'; return 1; }
-  cd -- "$materials_dir" || { echo '取得先へ移動できません。'; return 1; }
-}
-if get_udemy5_s06_materials; then
-  printf '固定版の3ファイルを取得しました: %s\n' "$PWD"
-else
-  echo '演習を開始せず、この取得ブロックだけを再実行してください。CloudShellのセッションはそのまま使えます。'
-fi
-unset -f get_udemy5_s06_materials
-```
+4. 第33講の「補足（実習前）」で取得した3ファイルがあるディレクトリで、以下のコマンドを実行します。すでに取得した方は再ダウンロード不要です。
 
 まずCloudShellでCLIの確認をします。
 
@@ -83,7 +60,7 @@ aws cognito-idp create-user-pool --generate-cli-skeleton input | python3 -c 'imp
 sha256sum exercise.py requirements.txt
 ```
 
-`exercise.py` は `8CE22F3983DDA26DBC3CD4F3BF6BBE9FB8403C9B5626E3C67E5B6CAB68870CF1`、`requirements.txt` は `50DC37AFC4AAABA19F61AD74EB67E66EC3045D631CC8024A54C0F3025301B0F5` と一致することを確認します。一致しない場合は演習を始めず、同じ版の教材ファイルを取得してください。`requirements.txt` は `PyJWT==2.15.1` と `cryptography==51.0.1` を固定しています。
+`exercise.py` は `C593F68463FACB5870466F8C6DDA9BC07719646D8A6AF71CC0B58772A8ACD369`、`requirements.txt` は `50DC37AFC4AAABA19F61AD74EB67E66EC3045D631CC8024A54C0F3025301B0F5` と一致することを確認します。一致しない場合は演習を始めず、同じ版の教材ファイルを取得してください。`requirements.txt` は `PyJWT==2.15.1` と `cryptography==51.0.1` を固定しています。
 
 ## 1. 専用Poolの作成
 
@@ -265,14 +242,14 @@ run_verification
 run_status=$?
 set -e
 if [[ "$run_status" -ne 0 ]]; then
-  echo 'Verification did not complete successfully; inspect the safe status and cleanup before retrying.'
-  exit "$run_status"
+  printf '検証を完了できませんでした（終了コード %s）。再実行せず、手順4「中断・削除」に進んでください。\n' "$run_status"
+  if [[ $- != *i* ]]; then exit "$run_status"; fi
 fi
 ```
 
-コードはHTTPSの `/oauth2/token` に `Authorization: Basic Base64(client_id:client_secret)` を付け、form bodyに `grant_type=client_credentials`、`client_id`、`scope=faq/status.read` を送ります。Basic headerにもApp Client IDが含まれます。トークンは表示せず、署名・claims検証後に同一トークンで2 routeを呼びます。
+コードはHTTPSの `/oauth2/token` に `Authorization: Basic Base64(client_id:client_secret)` を付け、form bodyに `grant_type=client_credentials`、`client_id`、`scope=faq/status.read` を送ります。Basic headerにもApp Client IDが含まれます。トークンを表示せずに署名と各項目を検証します。続けて、無人ジョブを表す `sub` と `client_id` が一致することを確かめてから、同じトークンで2つのAPIを呼びます。
 
-出力は検証の真偽値と2つのHTTP statusのみです。以下はこの教材版で実際に確認した結果です。別の結果が出た場合は成功とみなさず、表示された安全な状態だけを確認します。
+**成功時の出力は次の6行です。** 署名とトークンの検証、主体とアプリの照合がいずれも `true` で、更新状況の参照は200、FAQ検索は403になることを確認します。
 
 ```text
 token_signature_and_claims_valid=true
@@ -283,7 +260,11 @@ faq_search_route_http=403
 token_or_secret_printed=false
 ```
 
-`sub` と `client_id` の値そのものは表示されません。HTTP 403の理由はScope検証と照合します。ID値、secret、tokenを画面・ログ・チャットにコピーしません。
+- **検索の403は期待どおりです。** このジョブには更新状況を読む `faq/status.read` だけを許可しました。検索に必要な `faq/search` は含まれていません。
+- **`sub_equals_client_id=false` と表示された場合**は、主体を表す `sub` がないか、`client_id` と一致していません。ここで処理が止まるため、2つのHTTPステータスは表示されません。
+- **6行がそろわない場合や値が異なる場合**は成功とみなさず、トークンを取り直さないでください。表示された比較結果やステータスだけを確認します。IDの値、シークレット、トークンを画面・ログ・チャットにコピーしないでください。
+
+結果にかかわらず、次の「4. 中断・削除」で専用環境を片付けます。
 
 アプリはOSが選ぶ空きportで `127.0.0.1` だけにHTTP serverをbindします。外向き通信にはproxyを使わず、HTTP redirectを拒否します。tokenはメモリ内に置き、同一processからループバックの2 routeへ渡し、終了時にserverを閉じます。PC外へportを公開したり、秘密を含むshell traceを有効にしたりしません。
 
